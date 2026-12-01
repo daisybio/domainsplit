@@ -32,8 +32,9 @@ Checked:
 9. column types survived insertion: `protein_protein_interaction.score` is REAL
    and `domain_protein_map.start_pos/end_pos` are INTEGER in every database (a
    TEXT score once crashed domainbenchmark's confidence filter mid-run);
-10. `minimal_leakage*` shares no Pfam family between any two of its
-    train / validation / test splits (DATASET_AUDIT.md F6);
+10. minimal-leakage disjointness, exact positive overlap across test ratios,
+    configured same-Pfam exclusion, and label/attrition reconciliation with the
+    frozen instance CSVs when available;
 11. structure (only when the run sliced any): every `has_structure = 1` triple
     resolves in structures/structures.h5 and the file holds nothing else; a
     z-score only sits on a row with a structure and is identical across every
@@ -51,6 +52,12 @@ import json
 import os
 import sqlite3
 import sys
+from collections import Counter
+from itertools import combinations
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))
+from split_io import read_instance_csv, read_instances_tsv
 
 # `params.ppi_splitting_multi_negset = true` (the default) asks ppi-splitting for
 # both ILP negative sets per ILP row, so each of those rows yields a plain
@@ -122,7 +129,7 @@ def check_layout(outdir):
     return found
 
 
-def check_master(path):
+def check_master(path, drop_homomer):
     conn = sqlite3.connect(path)
     rows = ddi_rows(conn)
     check(bool(rows), "the master database has no DDIs at all")
@@ -130,6 +137,7 @@ def check_master(path):
     seen_labels = {}
     merged = 0
     for pfam_a, pfam_b, negative, source in rows:
+        check(not drop_homomer or pfam_a != pfam_b, f"same-Pfam DDI survived: {pfam_a}")
         sources = sources_of(source)
         check(sources, f"{pfam_a}/{pfam_b} has an empty source list")
         protected = {s for s in sources if s in ("3did", "sampled_negative")}
@@ -191,18 +199,19 @@ def check_master(path):
         notes.append("the external test split is empty: no external DDI survived the fixture's "
                      "family selection")
     conn.close()
-    return {tuple(sorted((a, b))) for a, b, _n, _s in rows}
+    return seen_labels
 
 
-def check_splits(outdir, found, master_pairs):
+def check_splits(outdir, found, master_labels, master_conn):
     for method, splits in sorted(found.items()):
         for split in splits:
             path = os.path.join(outdir, "databases", method, f"{split}.sqlite3")
             conn = sqlite3.connect(path)
             rows = ddi_rows(conn)
-            pairs = {tuple(sorted((a, b))) for a, b, _n, _s in rows}
-            check(pairs <= master_pairs,
-                  f"{method}/{split} holds {len(pairs - master_pairs)} DDIs absent from the master DB")
+            wrong_labels = sum(master_labels.get(tuple(sorted((a, b)))) != negative
+                               for a, b, negative, _ in rows)
+            check(wrong_labels == 0,
+                  f"{method}/{split} has {wrong_labels} DDIs absent from the master or with a different label")
             in_split = conn.execute(
                 "SELECT COUNT(*) FROM domain_domain_interaction AS ddi WHERE ddi.id NOT IN "
                 "(SELECT ddi_id FROM ddi_split_membership WHERE method = ? AND split = ?)",
@@ -210,6 +219,9 @@ def check_splits(outdir, found, master_pairs):
             ).fetchone()[0]
             check(in_split == 0, f"{method}/{split} holds {in_split} DDIs not in that split")
             check(bool(rows), f"{method}/{split} is empty")
+            expected = Counter(membership_rows(master_conn, method, split))
+            actual = Counter(membership_rows(conn, method, split))
+            check(expected == actual, f"{method}/{split}: split DB membership differs from master")
             foreign = conn.execute(
                 "SELECT COUNT(*) FROM ddi_interaction_confirmed WHERE method != ?", (method,)
             ).fetchone()[0]
@@ -235,25 +247,110 @@ def check_types(conn, label):
     check(bad_ddi == 0, f"{label}: {bad_ddi} ddi_interaction_confirmed.ddi_id values are not INTEGER")
 
 
-def check_family_disjointness(master):
-    """minimal_leakage*: no Pfam family in two of a method's splits (F6). The two
-    test splits are one test set under two negative sets, so they are one side."""
-    conn = sqlite3.connect(master)
-    rows = conn.execute("""
-        WITH fam AS (
-          SELECT DISTINCT m.method,
-                 CASE WHEN m.split LIKE 'test%' THEN 'test' ELSE m.split END AS side,
-                 d.pfam_id AS pfam
-          FROM ddi_split_membership m
-          JOIN domain_domain_interaction x ON x.id = m.ddi_id
-          JOIN domain d ON d.id IN (x.domain_id_a, x.domain_id_b)
-          WHERE m.method LIKE 'minimal_leakage%')
-        SELECT a.method, a.side, b.side, COUNT(*)
-        FROM fam a JOIN fam b ON a.method = b.method AND a.pfam = b.pfam AND a.side < b.side
-        GROUP BY 1, 2, 3""").fetchall()
-    conn.close()
-    for method, side_a, side_b, n in rows:
-        check(False, f"{method}: {n} Pfam families are in both {side_a} and {side_b}")
+def membership_rows(conn, method, split):
+    return conn.execute(
+        "SELECT d.pfam_id, e.pfam_id, x.negative, m.instance_id_a, m.instance_id_b "
+        "FROM ddi_split_membership m JOIN domain_domain_interaction x ON x.id = m.ddi_id "
+        "JOIN domain d ON d.id = x.domain_id_a JOIN domain e ON e.id = x.domain_id_b "
+        "WHERE m.method = ? AND m.split = ?",
+        (method, split),
+    )
+
+
+def check_split_invariants(conn, found, parents):
+    for method, splits in found.items():
+        positives = {}
+        units = {}
+        for split in splits:
+            if not (split.startswith("test_") or method.startswith("minimal_leakage")):
+                continue
+            rows = set(membership_rows(conn, method, split))
+            if split.startswith("test_"):
+                positives[split] = {(a, b, ia, ib) for a, b, negative, ia, ib in rows if not negative}
+            if method.startswith("minimal_leakage"):
+                families = {(a, b) for a, b, _, _, _ in rows}
+                instances = {i for _, _, _, ia, ib in rows for i in (ia, ib)}
+                unknown = instances - parents.keys()
+                check(not unknown, f"{method}/{split}: {len(unknown)} unknown instances")
+                units[split] = {
+                    "families": {f for pair in families for f in pair},
+                    "family pairs": families,
+                    "instances": instances,
+                    "parent proteins": {parents[i] for i in instances - unknown},
+                }
+        for left, right in combinations(positives, 2):
+            for unit, lhs, rhs in (
+                ("positive family pairs", {row[:2] for row in positives[left]},
+                 {row[:2] for row in positives[right]}),
+                ("positive instance pairs", positives[left], positives[right]),
+            ):
+                check(lhs == rhs, f"{method}: {left} vs {right}: {len(lhs ^ rhs)} differing {unit}")
+        for left, right in combinations(units, 2):
+            if left.startswith("test_") and right.startswith("test_"):
+                continue
+            for unit, values in units[left].items():
+                shared = values & units[right][unit]
+                check(not shared, f"{method}: {len(shared)} {unit} shared by {left} and {right}")
+
+
+def check_frozen_labels(conn, bundle, found, report_path):
+    """Reconcile pre-ingest CSV rows and rejected rows with published membership."""
+    manifest_path = bundle / "bundle_manifest.json"
+    if not manifest_path.is_file():
+        notes.append("no frozen bundle available for source-label and rejected-row reconciliation")
+        return
+    with manifest_path.open() as fh:
+        bundle_manifest = json.load(fh)
+    entries = bundle_manifest["instance"]
+    expected_splits = {(method, split) for method, splits in found.items() for split in splits
+                       if not (method.startswith("external_test") and split == "test")}
+    check(Counter((e["method"], e["split"]) for e in entries) == Counter(expected_splits),
+          "frozen instance CSVs do not cover the expected ingested splits exactly once")
+
+    # Membership is ingested before external source insertion and pruning.
+    split_sources = {"3did", "sampled_negative"}
+    surviving_labels = {tuple(sorted((a, b))): negative for a, b, negative, source in ddi_rows(conn)
+                        if sources_of(source) & split_sources}
+    with report_path.with_name("pruned_ddis.tsv").open(newline="") as fh:
+        ingested_labels = surviving_labels | {
+            tuple(sorted((row["pfam_a"], row["pfam_b"]))): int(row["negative"])
+            for row in csv.DictReader(fh, delimiter="\t")
+            if sources_of(row["source"]) & split_sources
+        }
+
+    instance_path = bundle / bundle_manifest["fetch"]["instances.tsv"]
+    ingested_instances = {row["instance_id"] for row in read_instances_tsv(instance_path)}
+    rejected = Counter()
+    for entry in entries:
+        method, split = entry["method"], entry["split"]
+        expected = set()
+        for ia, ib, label, fa, fb in read_instance_csv(bundle / entry["path"]):
+            family = tuple(sorted((fa, fb)))
+            negative = ingested_labels.get(family)
+            if negative is None:
+                reason = "no_ddi_row"
+            elif negative != 1 - label:
+                reason = "label_mismatch"
+            elif ia not in ingested_instances or ib not in ingested_instances:
+                reason = "unknown_instance"
+            else:
+                if family in surviving_labels:  # Pruning cascades to membership.
+                    expected.add((*family, negative, *sorted((ia, ib))))
+                continue
+            rejected[(method, split, fa, fb, ia, ib, str(label), reason)] += 1
+        actual = set(membership_rows(conn, method, split))
+        check(expected == actual,
+              f"{method}/{split}: {len(expected - actual)} missing and "
+              f"{len(actual - expected)} unexpected labelled membership rows")
+
+    with open(report_path, newline="") as fh:
+        reader = csv.reader(fh, delimiter="\t")
+        next(reader, None)
+        reported = Counter(map(tuple, reader))
+    check(rejected == reported, f"rejected split rows: {sum((rejected - reported).values())} missing "
+          f"and {sum((reported - rejected).values())} unexpected report entries")
+    if rejected:
+        notes.append(f"reconciled {sum(rejected.values())} rejected instance rows")
 
 
 def check_manifest(outdir, master):
@@ -261,16 +358,23 @@ def check_manifest(outdir, master):
     if not os.path.exists(path):
         return  # reported as a missing report in main()
     with open(path) as fh:
-        manifest = json.load(fh).get("split_counts", {})
+        report = json.load(fh)
+    manifest = report.get("split_counts", {})
+    check(report.get("sampled_negatives_without_membership") == 0,
+          "run manifest reports sampled negatives without membership")
     conn = sqlite3.connect(master)
-    for method, split, negative, n in conn.execute(
-        "SELECT m.method, m.split, d.negative, COUNT(DISTINCT m.ddi_id) "
+    for method, split, negative, n, n_instances in conn.execute(
+        "SELECT m.method, m.split, d.negative, COUNT(DISTINCT m.ddi_id), COUNT(*) "
         "FROM ddi_split_membership m JOIN domain_domain_interaction d ON d.id = m.ddi_id "
         "GROUP BY 1, 2, 3"
     ):
         key = "negatives" if negative else "positives"
-        got = manifest.get(method, {}).get(split, {}).get(key)
-        check(got == n, f"run_manifest.json says {method}/{split} has {got} {key}, the master has {n}")
+        instance_key = "negative_instance_pairs" if negative else "positive_instance_pairs"
+        counts = manifest.get(method, {}).get(split, {})
+        for count_key, expected in ((key, n), (instance_key, n_instances)):
+            actual = counts.get(count_key)
+            check(actual == expected,
+                  f"run_manifest.json says {method}/{split} has {actual} {count_key}, the master has {expected}")
     conn.close()
 
 
@@ -448,6 +552,10 @@ def main():
     args = p.parse_args()
 
     master = os.path.join(args.outdir, "domainsplit.sqlite3")
+    if not os.path.exists(master):
+        structural_master = os.path.join(args.outdir, "dbstruct.sqlite3")
+        if os.path.isfile(structural_master):
+            master = structural_master
     check(os.path.exists(master), f"{master} does not exist")
     for report in ("reports/source_conflicts.tsv", "reports/pruned_ddis.tsv",
                    "reports/external_test_dropped.tsv",
@@ -462,12 +570,21 @@ def main():
     check_ppidm(args.outdir)
     found = check_layout(args.outdir)
     if os.path.exists(master):
-        master_pairs = check_master(master)
-        check_splits(args.outdir, found, master_pairs)
+        manifest_path = Path(args.outdir) / "reports" / "run_manifest.json"
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+        params = manifest.get("params", {})
+        master_labels = check_master(master, str(params.get("drop_homomer_ddi")).lower() == "true")
         conn = sqlite3.connect(master)
+        check_splits(args.outdir, found, master_labels, conn)
         check_types(conn, "master")
+        parents = dict(conn.execute("SELECT instance_id, protein_id FROM domain_protein_map"))
+        check_split_invariants(conn, found, parents)
+        bundle = Path(params.get("frozen_splits") or Path(args.outdir) / "frozen_splits")
+        unresolved = Path(args.outdir) / "reports" / "unresolved_split_rows.tsv"
+        check(unresolved.is_file(), f"missing {unresolved}")
+        if unresolved.is_file():
+            check_frozen_labels(conn, bundle, found, unresolved)
         conn.close()
-        check_family_disjointness(master)
         check_manifest(args.outdir, master)
         check_structure(args.outdir, master)
         check_embeddings(args.outdir, master)
