@@ -216,7 +216,10 @@ test-eval-env/*
 # Added by code-review-graph
 .code-review-graph/
 # Claude
-.claude/
+.claude/*
+!.claude/skills/
+!.claude/rules/
+!.claude/settings.json
 .mcp.json
 
 # nf-test fixtures (override the broad ignores above)
@@ -231,3 +234,6 @@ tests/data/pfam/interpro_cache/*/Pfam-A.fasta.gz
 # Local run artefacts
 gurobi.lic
 dag.mmd
+.claude/.cache/
+.claude/settings.local.json
+mutants/
