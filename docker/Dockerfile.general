@@ -1,24 +1,24 @@
-FROM mambaorg/micromamba:1.5.10
+FROM mambaorg/micromamba:2.10.0
 
-# Build/tag as konstantinpelz/domainsplit-general:1.0.0
+# Build/tag as konstantinpelz/domainsplit-general:2.0.0
+# Build context is docker/:
+#   docker build -f docker/Dockerfile.general -t konstantinpelz/domainsplit-general:2.0.0 docker/
+# Packages and pins live in docker/env/general.yml, not here.
 # Covers all CPU processes in daisybio/domainsplit pipeline:
-#   - DOWNLOAD_3DID_SQLITE (gawk + gzip + bin/mysql2sqlite)
-#   - INIT_DOMAINSPLIT_DB, INSERT_DDIS, INSERT_NEGATIVE_DDIS, INSERT_PPI_NEGATIVE_DDIS, SMOKE_FILTER (sqlite3 CLI/stdlib; INSERT_PPI_NEGATIVE_DDIS also needs pandas + pyarrow)
-#   - EXTRACT_UNIQUE_DOMAINS (sqlite3 CLI)
-#   - DOWNLOAD_PFAM_ALIGNMENT, CREATE_PROTEIN_DOMAIN_MAPPING (biopython)
-#   - INSERT_DOMAIN_GO_TERMS, INSERT_PROTEINS_WITH_EMBEDDINGS, INSERT_PROTEIN_GO_TERMS,
-#     INSERT_PPI, INSERT_DOMAIN_PROTEIN_MAPPING (pandas, numpy, h5py, biopython, tqdm, sqlite3 stdlib)
-#   - PROTT5_EMBEDDINGS_CHUNK (requests)
-#   - JOIN_HDF_FILES (h5py)
-#   - DOWNLOAD_PROTT5_EMBEDDINGS_COMPLETE (wget)
-#   - FILTER_SEQUENCES, AVERAGE_POOL_EMBEDDINGS (biopython / h5py / numpy)
-#   - RANDOM_DDI_SPLIT, RANDOM_DENOISE_SPLIT (python stdlib)
-#   - EXTRACT_PROTEIN_SEQUENCES, EXTRACT_DOMAIN_SEQUENCES (sqlite3 CLI + gzip)
-#   - ANALYZE_DDI_BIAS (matplotlib, numpy, sqlite3 stdlib)
-#   - MINIMAL_LEAKAGE_SPLIT_DOMAIN (pandas, numpy, tqdm, sqlite3 stdlib)
-#   - SPLIT_DATABASE (pandas, sqlite3 stdlib)
+#   - DOWNLOAD_3DID, INSERT_3DID (gawk + gzip + bin/mysql2sqlite, sqlite3 stdlib)
+#   - INIT_DOMAINSPLIT_DB (sqlite3 stdlib)
+#   - PARSE_SINGLE_DOMAIN_PPI, PARSE_PPIDM, PARSE_NEGATOME,
+#     INSERT_EXTERNAL_SOURCES (pandas, sqlite3 stdlib)
+#   - BUILD_CANDIDATE_NETWORK (pandas + pyarrow + requests)
+#   - EXPORT_UNION_FAMILIES, EXPORT_SPLIT_DDIS, EXPORT_SPLIT_INPUTS (sqlite3 stdlib)
+#   - INGEST_INSTANCES, INGEST_SPLIT_MEMBERSHIP, INGEST_SAMPLED_NEGATIVES (biopython, sqlite3 stdlib)
+#   - INSERT_DOMAIN_GO_TERMS, INSERT_PROTEIN_SEQUENCES, INSERT_PROTEIN_GO_TERMS,
+#     INSERT_PPI (pandas, biopython, tqdm, sqlite3 stdlib)
+#   - PRUNE_UNREPRESENTED_DDIS, BUILD_EXTERNAL_TEST, SUBSET_SPLIT_DB (sqlite3 stdlib)
+#   - SHARD_FASTA (biopython)
+#   - EXPORT_DOMAIN_EMBEDDINGS (h5py, numpy, sqlite3 stdlib)
 LABEL org.opencontainers.image.source="https://github.com/daisybio/domainsplit"
-LABEL org.opencontainers.image.version="1.0.0"
+LABEL org.opencontainers.image.version="2.0.0"
 LABEL org.opencontainers.image.description="domainsplit CPU container (pandas, pyarrow, numpy, h5py, biopython, tqdm, requests, matplotlib, sqlite, wget, gawk)"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -35,22 +35,10 @@ ENV PYTHONUNBUFFERED=1
 ENV PIP_NO_CACHE_DIR=1
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN micromamba create -y -n ${ENV_NAME} \
-    -c conda-forge -c bioconda \
-    python=3.12.2 \
-    numpy=2.2.6 \
-    pandas=2.2.3 \
-    pyarrow=18.1.0 \
-    h5py=3.14.0 \
-    biopython=1.84 \
-    requests=2.32.3 \
-    tqdm=4.66.5 \
-    matplotlib=3.9.2 \
-    sqlite=3.50.4 \
-    wget=1.21.4 \
-    gawk=5.3.0 \
-    gzip=1.13 \
- && micromamba clean --all --yes
+COPY --chown=$MAMBA_USER:$MAMBA_USER env/general.yml /tmp/env.yml
+RUN micromamba create -y -n ${ENV_NAME} -f /tmp/env.yml \
+ && micromamba clean --all --yes \
+ && rm /tmp/env.yml
 
 ENTRYPOINT ["micromamba", "run", "-n", "general"]
 CMD ["python"]

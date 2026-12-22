@@ -5,7 +5,7 @@
 [![GitHub Actions Linting Status](https://github.com/daisybio/domainsplit/actions/workflows/linting.yml/badge.svg)](https://github.com/daisybio/domainsplit/actions/workflows/linting.yml)[![Cite with Zenodo](http://img.shields.io/badge/DOI-10.5281/zenodo.XXXXXXX-1073c8?labelColor=000000)](https://doi.org/10.5281/zenodo.XXXXXXX)
 [![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
 
-[![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.2-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
+[![Nextflow](https://img.shields.io/badge/version-%E2%89%A526.04.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.0.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.0.2)
 [![run with conda](http://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
 [![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
@@ -47,7 +47,16 @@ nextflow run daisybio/domainsplit \
 
 ## Output
 
-The main output is the SQLite database file `domainsplit.sqlite3` in the `results` directory, plus per-method, per-split databases under `results/split_databases/<method>/<split>.sqlite3`.
+The main outputs in the `results` directory are:
+
+- `domainsplit.sqlite3` — the master database.
+- `databases/<method>/<split>.sqlite3` — one database per (splitting method, split). With the
+  default `--ppi_splitting_multi_negset true` that is **7 method directories, 26 databases**.
+- `embeddings/<model>_domain_embeddings.h5` — one pooled vector per domain instance per model
+  (`esm3`, `esmc`, `prott5`), keyed `{pfam_id}/{instance_id}`. Embeddings are not stored in
+  the databases.
+- `reports/`, `external_ddis/`, `candidate_network/`, `ppi_splitting/`, `pipeline_info/` —
+  provenance and diagnostics. See [docs/output.md](docs/output.md).
 
 ## Notes
 
@@ -59,9 +68,9 @@ The main output is the SQLite database file `domainsplit.sqlite3` in the `result
 
 Some processes require secrets passed via environment variables. Copy `.env.example` to `.env` and fill in your values — the `.env` file is gitignored.
 
-| Variable   | Required             | Description                                                                                                     |
-| ---------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `HF_TOKEN` | Yes (ESM embeddings) | HuggingFace access token for downloading ESM model weights. Obtain at <https://huggingface.co/settings/tokens>. |
+| Variable   | Required                     | Description                                                                                                                                                    |
+| ---------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HF_TOKEN` | Yes (ESM3 / ESMC embeddings) | HuggingFace access token for the gated EvolutionaryScale weights. Not needed for ProtT5, which is ungated. Obtain at <https://huggingface.co/settings/tokens>. |
 
 On a SLURM cluster, export the variable in your job script or pass it as a [Nextflow secret](https://www.nextflow.io/docs/latest/secrets.html):
 

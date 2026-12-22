@@ -1,0 +1,13 @@
+# 0002: PPIDM and INVERSE_PPIDM are computed in the pipeline
+Date: 2026-12-12 · Status: accepted · Task: none
+
+## Context
+The default external test set is PPIDM_Gold against INVERSE_PPIDM_Gold, and several rules look like bugs but are deliberate. The plan is in PLAN_ppidm_in_pipeline.md.
+
+## Decision
+The following text moved here unchanged from CLAUDE.md when the repository switched to a single AGENTS.md.
+
+- **PPIDM / INVERSE_PPIDM are computed in-pipeline** (`EXTRACT_PPI_MITAB` → `BUILD_PPIDM_SOURCES` → `COMPUTE_PPIDM`, `PLAN_ppidm_in_pipeline.md`), and the default external test set is `PPIDM_Gold` vs `INVERSE_PPIDM_Gold` with `--external_test_balance uniform` (homo pairs dropped, larger class subsampled, seeded; a one-class selection needs `none`). Three things are deliberate and easy to "fix" wrongly: (1) `K` counts only PPIs with `x` on one protein and `y` on the other — both reference code bases count same-protein co-occurrence, which makes every homo pair significant; (2) Gold is the **published code's** rule (significant in ≥ ceil(S/2) sources), not the paper text's, which collapses Gold to ~250 pairs; (3) the accession→Pfam map is `ppidm_uniprot_dat` (all-species Swiss-Prot), **never** `PARSE_SWISSPROT`'s tier-filtered one, so the labels are identical in every `instance_tier` and only `BUILD_EXTERNAL_TEST`'s instance check differs. Confidence cutoffs apply to the positive side only; filtering the negative side manufactures missing co-occurrences. `reports/ppidm/` holds the labels' statistics and `ppidm_report.json`; an INVERSE pair that 3did holds shows up in `source_conflicts.tsv` as `dropped_protected_label_conflict`, which is the measured false-negative floor. A pair whose two domains share any universe protein is never INVERSE (`inverse_excluded_same_protein` in `ppidm_report.json`): cross-protein `K` cannot see an intra-chain contact, while `n(x)`, `n(y)` do. Explicit `PPIDM_<Class>`/`INVERSE_PPIDM_<Class>` tokens narrow `ppidm_classes` per side (`ppidmParseClasses` in `collect_ddi_data`) **only when every selected token is a PPIDM one** (the two are disjoint by construction), so an unselected class reaches neither the master DB nor the family union. Next to `negatome` or `single_domain_ppi`, or with a bare `PPIDM`/`INVERSE_PPIDM` token or an empty selection, every configured class is parsed — an unparsed class would hide an external label conflict from `INSERT_EXTERNAL_SOURCES`. Classes compare case-insensitively; a requested class missing from `ppidm_classes` fails at startup. A one-label explicit selection under `--external_test_balance uniform` fails at startup.
+
+## Consequences
+AGENTS.md keeps a one-line warning for each point. Change a decision above only by writing a new ADR that supersedes this one.
