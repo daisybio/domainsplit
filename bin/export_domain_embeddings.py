@@ -64,6 +64,18 @@ def _open_chunk(path):
         return h5py.File(path, "r")
 
 
+def index_chunks(chunks):
+    """``{instance_id: chunk path}``; an instance in two chunks is fatal."""
+    located = {}
+    for path in chunks:
+        with _open_chunk(path) as chunk:
+            for key in chunk.keys():
+                if key in located:
+                    sys.exit(f"[export] instance {key} is in two chunks, {located[key]} and {path}")
+                located[key] = path
+    return located
+
+
 def read_instances(db_path):
     """``[(pfam_id, instance_id, output_key)]`` for every domain instance.
 
@@ -104,11 +116,7 @@ def main() -> int:
     with h5py.File(args.output_h5, "w") as out_h5:
         # Index the chunks once: which chunk holds which instance. The vectors are
         # (D,) fp16, so the index is tiny while the payload is not.
-        located = {}
-        for path in chunks:
-            with _open_chunk(path) as chunk:
-                for key in chunk.keys():
-                    located[key] = path
+        located = index_chunks(chunks)
         print(f"[export] {len(located)} embedded instances across the chunks", flush=True)
 
         by_chunk = {}

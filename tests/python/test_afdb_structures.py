@@ -121,6 +121,50 @@ def test_non_404_download_failure_fails_the_task(monkeypatch):
         assert _run_main(monkeypatch, tmp, {"P1": "cached", "P2": ["error:HTTP429", "cached"]}) == 0
 
 
+def test_corrupt_cached_file_is_downloaded_once_more(monkeypatch, tmp_path):
+    import fetch_afdb_structures as fas
+
+    model = tmp_path / "m.pdb.gz"
+
+    def parse(path):
+        if open(path).read() != "good":
+            raise ValueError("bad file")
+        return "MODEL"
+
+    def refetch(content):
+        def write():
+            assert not model.exists()
+            calls.append(1)
+            model.write_text(content)
+            return str(model), "downloaded"
+        return write
+
+    monkeypatch.setattr(fas, "parse_model", parse)
+    for content, status, want, n_calls in (
+            ("good", "cached", ("MODEL", "downloaded", ""), 1),
+            ("bad", "cached", (None, "parse_failed", "ValueError: bad file"), 1),
+            ("good", "downloaded", (None, "parse_failed", "ValueError: bad file"), 0)):
+        calls = []
+        model.write_text("bad")
+        assert fas.load_model(str(model), status, refetch(content)) == want
+        assert len(calls) == n_calls
+    model.write_text("bad")
+    assert fas.load_model(str(model), "cached", lambda: (None, "404")) == (None, "404", "404")
+
+
+def test_broken_esm_install_keeps_the_cache(monkeypatch, tmp_path):
+    import pytest
+    import fetch_afdb_structures as fas
+
+    model = tmp_path / "m.pdb.gz"
+    with gzip.open(model, "wt") as f:
+        f.write("ATOM")
+    monkeypatch.setitem(sys.modules, "esm", None)
+    with pytest.raises(ImportError):
+        fas.load_model(str(model), "cached", lambda: pytest.fail("re-downloaded"))
+    assert model.exists()
+
+
 def test_403_is_final_not_retried():
     import types
     import fetch_afdb_structures as fas

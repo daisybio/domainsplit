@@ -16,7 +16,8 @@ reads, from three optional sources:
 Written from scratch on every run, never appended. Rules, in this order:
   1. A candidate whose model file does not exist is dropped (status model_missing).
   2. Exact repeats of one model (same unordered pair, source and model path) are
-     counted once.
+     counted once. One model file listed with opposite accession orders is
+     fatal: the order says which chain is which protein.
   3. Two different models of one source for one unordered pair are fatal.
   4. A pair with a usable `downloaded` model keeps it; its `inferred` model is
      `shadowed`. Validation comes before precedence, so a missing downloaded file
@@ -93,6 +94,10 @@ def read_manifest(path):
                "downloaded", f"manifest:{i}")
 
 
+def exit_on_walk_error(error):
+    sys.exit(f"--inferred_dir: cannot scan {error.filename}: {error}")
+
+
 def scan_inferred(root):
     if not os.path.isdir(root):
         sys.exit(f"--inferred_dir {root}: not a directory")
@@ -102,7 +107,7 @@ def scan_inferred(root):
         name = os.path.basename(root)
         yield (m["a"], m["b"], os.path.join(root, f"{name}_model.cif"), "inferred", f"{root}:.")
         return
-    for dirpath, dirnames, _files in os.walk(root):
+    for dirpath, dirnames, _files in os.walk(root, onerror=exit_on_walk_error):
         jobs = [name for name in dirnames if JOB_DIR_RE.match(name)]
         # A job directory holds per-seed subdirectories, never another job: do
         # not descend (tens of thousands of directories on NFS).
@@ -138,9 +143,17 @@ def exit_on_conflicts(usable):
                  f"no rule says which is right, remove one:\n{lines}")
 
 
+def exit_on_opposite_order(orders, a, b, path):
+    first = orders.setdefault((frozenset((a, b)), path), (a, b))
+    if first != (a, b):
+        sys.exit(f"{path} is listed with opposite accession orders, {'/'.join(first)} and {a}/{b}; "
+                 "the order decides which chain is which protein, correct one")
+
+
 def build(candidates):
     """-> (selected rows, inventory rows, report rows). Exits on a conflict."""
-    inventory, usable = [], {}   # usable[(key, source)] = {path: (a, b, origin)}
+    inventory, orders = [], {}
+    usable = {}   # usable[(key, source)] = {path: (a, b, origin)}
     counts = {s: {"candidates": 0, "model_missing": 0, "exact_duplicate": 0,
                   "shadowed": 0, "selected": 0} for s in SOURCES}
     for a, b, path, source, origin in candidates:
@@ -150,6 +163,7 @@ def build(candidates):
             counts[source]["model_missing"] += 1
             inventory.append([a, b, source, path, "model_missing", origin])
             continue
+        exit_on_opposite_order(orders, a, b, path)
         seen = usable.setdefault((key, source), {})
         if path in seen:
             counts[source]["exact_duplicate"] += 1

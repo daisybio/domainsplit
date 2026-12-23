@@ -270,8 +270,10 @@ are never scored (the helper scored them at whatever residues carried those numb
 InterPro serves only its live release, so the counters are cached per release under
 `<cache_dir>/interpro-<release>/` (one JSON per family), the release is read from the API before
 fetching and a release change mid-run is fatal (nothing fetched in that run is cached). `-resume`
-keeps the counters of the release the cached task ran with, even if InterPro has moved on since. `--interpro_release <x>` pins a release: when it is
-no longer live, nothing is fetched and every family must already be in that cache. Keep the cache
+keeps the counters of the release the cached task ran with, even if InterPro has moved on since. `--interpro_release <x>` pins a release: when
+every family is already in that cache, no request is made and `live_interpro_release` and
+`live_pfam_release` in the summary are `null`. When a family is missing and the release is no longer
+live, the run fails and nothing is fetched. Keep the cache
 of the thesis run. Unlike the helper, a family InterPro does not have gets empty counters, never 0;
 a `null` literature list in an existing entry is 0 (it counts references cited in the entry, not
 publications on the family). `interpro_literature` and `interpro_structures` measure how well

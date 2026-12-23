@@ -93,11 +93,12 @@ def test_pinned_release_reads_cache_only(tmp_path, monkeypatch):
     api = FakeApi(("112.0",))
     monkeypatch.setattr(fim, "get", api)
     rows2, s = run(tmp_path, db, cache, release="111.0")
-    assert rows2 == rows and s["interpro_release"] == "111.0" and s["live_interpro_release"] == "112.0"
-    assert api.calls == [fim.API]
+    assert rows2 == rows and s["interpro_release"] == "111.0" and s["live_interpro_release"] is None
+    assert api.calls == []  # a complete cache needs no network
     os.remove(cache / "interpro-111.0" / "PF00003.json")
-    with pytest.raises(SystemExit, match="missing from"):
+    with pytest.raises(SystemExit, match="missing from.*PF00003"):
         run(tmp_path, db, cache, release="111.0")
+    assert api.calls == [fim.API]
 
 
 def test_pinned_release_without_cache_dir_is_fatal(tmp_path, monkeypatch):
@@ -156,6 +157,23 @@ def test_get_204_is_missing_but_empty_200_is_retried(monkeypatch):
     monkeypatch.setattr(fim.time, "sleep", lambda s: None)
     assert fim.get("https://x/") == (204, None)
     assert fim.get("https://x/") == (200, {"metadata": 1})
+
+
+def test_get_retries_a_truncated_body_within_its_budget(monkeypatch):
+    calls = []
+
+    def urlopen(*_a, **_k):
+        calls.append(1)
+        if len(calls) != 2:
+            raise fim.http.client.IncompleteRead(b"{")
+        return FakeResponse(200, b'{"metadata": 1}')
+
+    monkeypatch.setattr(fim.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(fim.time, "sleep", lambda s: None)
+    assert fim.get("https://x/") == (200, {"metadata": 1})
+    with pytest.raises(fim.http.client.IncompleteRead):
+        fim.get("https://x/", tries=3)
+    assert len(calls) == 2 + 3
 
 
 def test_get_429_waits_longer_and_pauses_all_threads(monkeypatch):

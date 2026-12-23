@@ -116,6 +116,34 @@ def test_downloaded_conflict_is_fatal(tmp_path):
         run(tmp_path, "--af_metadata", meta)
 
 
+def test_opposite_orders_of_one_file_are_fatal(tmp_path):
+    model, directory = afdb_model(tmp_path / "afdb", "P11111_P22222", "AF-1")
+    manifest = touch(str(tmp_path / "manifest.csv"),
+                     "uniprot_id_a,uniprot_id_b,model_entity_id,local_tar_name,path\n"
+                     f"P11111,P22222,AF-1,t.tar,{directory}\n")
+    header = "uniprot_id_a,uniprot_id_b,path,source\n"
+    for source in ("downloaded", "inferred"):   # the order decides the chains whatever the source
+        meta = touch(str(tmp_path / "af.csv"), f"{header}P22222,P11111,{model},{source}\n")
+        with pytest.raises(SystemExit, match="P22222/P11111 and P11111/P22222") as exc:
+            run(tmp_path, "--af_metadata", meta, "--manifest", manifest)
+        assert model in str(exc.value)
+
+
+def test_unreadable_inferred_subdirectory_is_fatal(tmp_path, monkeypatch):
+    denied = str(tmp_path / "batch0001")
+    os.mkdir(denied)
+    scandir = os.scandir
+
+    def deny(path):
+        if path == denied:
+            raise PermissionError(13, "Permission denied", path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny)
+    with pytest.raises(SystemExit, match=f"cannot scan {denied}"):
+        run(tmp_path, "--inferred_dir", str(tmp_path))
+
+
 def test_relative_af_metadata_and_reader_compat(tmp_path, layout):
     rel = os.path.relpath(layout["inf34"], tmp_path)
     meta = touch(str(tmp_path / "af.csv"), f"uniprot_id_a,uniprot_id_b,path,source\nP33333,P44444,{rel},inferred\n")

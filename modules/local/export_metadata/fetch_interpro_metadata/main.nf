@@ -1,6 +1,6 @@
 // InterPro counters per membership Pfam family (bin/fetch_interpro_metadata.py),
 // cached under <cache_dir>/interpro-<release>/. Needs network unless
-// --interpro_release pins a non-live release whose cache is complete.
+// --interpro_release pins a release whose cache is complete.
 process FETCH_INTERPRO_METADATA {
     tag "interpro_${release ?: 'live'}"
     label 'process_single'

@@ -511,7 +511,7 @@
                 "interpro_release": {
                     "type": "string",
                     "pattern": "^\\d+(\\.\\d+)*$",
-                    "description": "Pin the InterPro release (e.g. 111.0) of the interpro_* counters. When it is not the live release, nothing is fetched: every family must be in <cache_dir>/interpro-<release>/ or the run fails.",
+                    "description": "Pin the InterPro release (e.g. 111.0) of the interpro_* counters. With every family in <cache_dir>/interpro-<release>/, no network is needed. A missing family is fetched only while the release is live; otherwise the run fails.",
                     "fa_icon": "fas fa-thumbtack"
                 },
                 "ddi_metadata_pae_cutoff": {
