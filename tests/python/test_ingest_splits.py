@@ -257,9 +257,10 @@ def test_membership_rejects_wrong_family_and_reports_incomplete_rows(tmp_path, m
     assert [line.split("\t")[-1] for line in report.read_text().splitlines()[1:]] == [
         "incomplete_row", "label_mismatch", "unknown_instance", "no_ddi_row"]
 
-    write_instance_csv(path, [(ids["PF00003"], ids[b], 1, a, b)])
-    with pytest.raises(SystemExit, match=ids["PF00003"]):
-        ingest_split_membership.main()
+    for other in (ids[b], "x"):   # "x" is unknown, so only the per-instance check can catch it
+        write_instance_csv(path, [(ids["PF00003"], other, 1, a, b)])
+        with pytest.raises(SystemExit, match="not to a declared family"):
+            ingest_split_membership.main()
 
     # Each instance is in a declared family, but together they are not the declared pair.
     write_instance_csv(path, [(ids[a], ids[a], 1, a, b)])
