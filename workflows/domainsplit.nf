@@ -577,12 +577,12 @@ Use all_species_reviewed or human_any_review_status.""")
 
     // The families Pfam had nothing usable for, one row per family with a
     // `reason` column. Taken from the channel, never read back from the
-    // published path. Three reasons and they are not interchangeable:
+    // published path. Two reasons and they are not interchangeable:
     // `no_eligible_instances` is a consequence of `instance_tier`, which defaults
     // to `human_reviewed`, so it can fire in bulk and would bury the
-    // other two -- `dead` and `not_in_pfam` are facts about Pfam, and a
-    // mistyped accession arrives as `not_in_pfam`. So they are counted apart
-    // and only the Pfam-fact reasons warn.
+    // other -- `not_in_pfam` is a fact about Pfam, and a mistyped or retired
+    // accession arrives as it. So they are counted apart and only
+    // `not_in_pfam` warns.
     //
     // Note this is *our* fetch's report, not PPI_SPLITTING.out.dropped_families:
     // that one carries the synthetic [id: '_shared'] meta (which matches no
@@ -599,7 +599,7 @@ Use all_species_reviewed or human_any_review_status.""")
             if (total) {
                 log.info "FETCH_DOMAIN_META dropped ${total} families: ${counts.sort().collect { r, n -> "${r}=${n}" }.join(', ')} (see dropped_families.tsv; their DDIs leave the database in PRUNE_UNREPRESENTED_DDIS)"
             }
-            def pfam_facts = counts.findAll { reason, _n -> reason in ['dead', 'not_in_pfam'] }
+            def pfam_facts = counts.findAll { reason, _n -> reason == 'not_in_pfam' }
             if (pfam_facts) {
                 log.warn "${pfam_facts.collect { r, n -> "${n} families ${r}" }.join(', ')} -- these are not an instance_tier effect. Check for mistyped or retired accessions in the requested family set."
             }
