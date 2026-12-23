@@ -25,7 +25,9 @@ source contributed nothing".
 
 import argparse
 import gzip
+import math
 import sys
+from collections import Counter
 
 from external_ddi_tsv import write_external_tsv
 
@@ -65,6 +67,48 @@ def single_domain_proteins(path):
     return single
 
 
+def accession_columns(cols, suffix):
+    return [i for i, c in enumerate(cols) if c.startswith("uniprot_accession") and c.endswith(suffix)]
+
+
+def parse_score(text):
+    try:
+        return float(text)
+    except ValueError:
+        return math.nan
+
+
+def read_pairs(lines, layout, single_domain, min_score):
+    """``(pfam_pairs, stats)`` over HIPPIE's data lines."""
+    col_a, col_b, col_score = layout
+
+    def resolve_pfam(cols, index):
+        """The single Pfam of the accession in column ``index``, else None."""
+        if index >= len(cols):
+            return None
+        return single_domain.get(cols[index].strip())
+
+    pairs, stats = [], Counter()
+    for line in lines:
+        cols = line.rstrip("\n").split("\t")
+        if len(cols) <= col_score:
+            continue
+        stats["rows"] += 1
+        score = parse_score(cols[col_score])
+        if not math.isfinite(score):
+            stats["unscored"] += 1
+            continue
+        if score < min_score:
+            continue
+        pfam_a = resolve_pfam(cols, col_a)
+        pfam_b = resolve_pfam(cols, col_b)
+        if pfam_a is None or pfam_b is None:
+            stats["unresolved"] += 1
+            continue
+        pairs.append((pfam_a, pfam_b))
+    return pairs, stats
+
+
 def detect_layout(first_line):
     """``(col_a, col_b, col_score)`` from HIPPIE's header. Raises if it has none.
 
@@ -82,8 +126,8 @@ def detect_layout(first_line):
             "uniprot_name_A, entrez_A, uniprot_accession_B, uniprot_name_B, "
             "entrez_B, score, info."
         )
-    a = [i for i, c in enumerate(cols) if c.startswith("uniprot_accession") and c.endswith("_a")]
-    b = [i for i, c in enumerate(cols) if c.startswith("uniprot_accession") and c.endswith("_b")]
+    a = accession_columns(cols, "_a")
+    b = accession_columns(cols, "_b")
     # No positional fallback: on a header that names `score` but no accession
     # column, fixed offsets point at entrez ids (or at the score itself), nothing
     # resolves, and the step reports zero DDIs with exit 0.
@@ -103,52 +147,24 @@ def main():
     single_domain = single_domain_proteins(args.swissprot_pfam)
     print(f"[single_domain_ppi] single-domain proteins: {len(single_domain)}", flush=True)
 
-    def resolve_pfam(cols, index):
-        """The single Pfam of the accession in column ``index``, else None."""
-        if index >= len(cols):
-            return None
-        return single_domain.get(cols[index].strip())
-
-    pairs = []
-    n_rows = n_kept = n_unresolved = n_unscored = 0
     with open_maybe_gzip(args.hippie) as fh:
-        first = fh.readline()
-        col_a, col_b, col_score = detect_layout(first)
+        layout = detect_layout(fh.readline())
+        col_a, col_b, col_score = layout
         print(
             f"[single_domain_ppi] accession columns: A={col_a} B={col_b} score={col_score}",
             flush=True,
         )
-        # detect_layout only returns on a header row, so `first` is consumed.
-        for line in fh:
-            line = line.rstrip("\n")
-            if not line:
-                continue
-            cols = line.split("\t")
-            if len(cols) <= col_score:
-                continue
-            n_rows += 1
-            try:
-                score = float(cols[col_score])
-            except ValueError:
-                n_unscored += 1
-                continue
-            if score < args.min_score:
-                continue
-            pfam_a = resolve_pfam(cols, col_a)
-            pfam_b = resolve_pfam(cols, col_b)
-            if pfam_a is None or pfam_b is None:
-                n_unresolved += 1
-                continue
-            pairs.append((pfam_a, pfam_b))
-            n_kept += 1
-    if n_rows and n_unscored == n_rows:
+        # detect_layout only returns on a header row, so that line is consumed.
+        pairs, stats = read_pairs(fh, layout, single_domain, args.min_score)
+    if stats["rows"] and stats["unscored"] == stats["rows"]:
         raise SystemExit(
             f"{args.hippie}: no row has a numeric score in column {col_score} -- "
             "the column layout was detected wrongly, so no DDI would be reported"
         )
 
-    print(f"[single_domain_ppi] hippie_rows={n_rows} score>= {args.min_score}: "
-          f"single_domain_pairs={n_kept} unresolved_or_multi={n_unresolved}", flush=True)
+    print(f"[single_domain_ppi] hippie_rows={stats['rows']} score>= {args.min_score}: "
+          f"single_domain_pairs={len(pairs)} unresolved_or_multi={stats['unresolved']} "
+          f"unscored={stats['unscored']}", flush=True)
 
     rows = [(a, b, 0, "single_domain_ppi") for a, b in pairs]
     n = write_external_tsv(args.out, rows)

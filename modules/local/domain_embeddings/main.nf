@@ -225,7 +225,7 @@ workflow generate_domain_embeddings {
         // records) shards, so a fixture smaller than `embedding_shards` would hang
         // a sized group. Every chunk has to be finished before the export anyway.
         embeddings = EXPORT_DOMAIN_EMBEDDINGS(
-            chunks.chunk.groupTuple().combine(domainsplit_db)
+            chunks.chunk.groupTuple(sort: { a, b -> a.name <=> b.name }).combine(domainsplit_db)
         ).embeddings
 
         ch_versions = ch_versions.mix(

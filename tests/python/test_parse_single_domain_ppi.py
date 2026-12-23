@@ -18,7 +18,7 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "bin"))
 
-from parse_single_domain_ppi import detect_layout, single_domain_proteins  # noqa: E402
+from parse_single_domain_ppi import detect_layout, main, single_domain_proteins  # noqa: E402
 
 CURRENT = "\t".join([
     "uniprot_accession_A", "uniprot_name_A", "entrez_A",
@@ -91,3 +91,18 @@ if __name__ == "__main__":
     test_header_with_one_accession_column_is_fatal()
     test_header_without_score_is_fatal()
     print("OK: HIPPIE layout detection")
+
+
+def test_non_finite_scores_are_unscored(tmp_path, monkeypatch, capsys):
+    hippie = tmp_path / "HIPPIE-current.txt"
+    hippie.write_text(CURRENT + "".join(
+        f"P00001\tA\t1\tP00002\tB\t2\t{score}\tinfo\n" for score in ("0.1", "NaN", "inf")))
+    mapping = tmp_path / "map.tsv"
+    mapping.write_text("Entry\tPfam\nP00001\tPF00001;\nP00002\tPF00002;\n")
+    out = tmp_path / "out.tsv"
+    monkeypatch.setattr(sys, "argv", [
+        "x", "--hippie", str(hippie), "--swissprot-pfam", str(mapping), "--min-score", "0.5",
+        "--out", str(out), "--versions", str(tmp_path / "v.yml"), "--process-name", "T"])
+    main()
+    assert len(out.read_text().splitlines()) == 1
+    assert "unscored=2" in capsys.readouterr().out
