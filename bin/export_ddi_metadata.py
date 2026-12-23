@@ -278,7 +278,7 @@ def main(argv=None):
     fields = ["rows", "with_structure_raw", "with_structure", "exported", "with_pae", "with_contact"]
     with open(args.coverage, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-        w.writerow(["method", "split", "label", "source"] + fields)
+        w.writerow(["method", "split", "label", "af_source"] + fields)
         for k in sorted({k[:4] for k in cov}):
             w.writerow(list(k) + [cov[k + (f,)] for f in fields])
     print(f"[ddi_metadata] {len(scored)} instance pairs scored, {len(methods)} method file(s) written", flush=True)

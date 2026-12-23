@@ -139,7 +139,7 @@ def test_hand_computed_reference(tmp_path):
     assert "source" not in row
     check(row, EXPECTED)
     (c,) = cov
-    assert (c["source"], c["rows"], c["exported"], c["with_pae"], c["with_contact"]) == ("inferred", "1", "1", "1", "1")
+    assert (c["af_source"], c["rows"], c["exported"], c["with_pae"], c["with_contact"]) == ("inferred", "1", "1", "1", "1")
 
 
 def test_chain_b_written_first_gives_same_scores(tmp_path):

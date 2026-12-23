@@ -248,7 +248,7 @@ af_LIS_AB/BA, af_ipSAE_AB/BA, af_ipTM_d0chn_AB/BA, af_numberOfInteractions`, sco
   pDockQ/pDockQ2/ipSAE empty (`numberOfInteractions` 0), no PAE leaves everything but
   `min_cb_dist` and `pDockQ` empty. Header-only for a method without structure, or when structure
   is off.
-- `metadata/ddi_metadata_coverage.tsv` — per method, split, label and `source` (`downloaded`,
+- `metadata/ddi_metadata_coverage.tsv` — per method, split, label and `af_source` (`downloaded`,
   `inferred`, `none` = not exported): membership `rows`, `with_structure_raw`, `with_structure`,
   `exported`, `with_pae`, `with_contact`.
 - `metadata/domain_metadata_report.tsv` — `metric, value` over the distinct instances: `instances`,
