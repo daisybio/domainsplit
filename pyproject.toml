@@ -3,6 +3,11 @@ markers = [
   "fast: runs in the Stop hook; everything except tests that launch nextflow -preview",
   "slow: excluded by -m 'not slow'",
 ]
+# mutants/ is mutmut's copy of bin/ and tests/, kept after a run for `mutmut show`.
+norecursedirs = ["mutants", ".*", "*.egg", "build", "dist", "node_modules", "venv"]
 
 [tool.mutmut]
 source_paths = ["bin"]
+# tests/acceptance shells out to git and nextflow, which fail inside mutmut's mutants/ copy.
+pytest_add_cli_args_test_selection = ["tests/python"]
+pytest_add_cli_args = ["-m", "not slow"]

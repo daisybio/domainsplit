@@ -20,17 +20,23 @@ rm -rf mutants
 python3 - "$MUTATION_MIN" "${globs[@]}" <<'PY'
 import sys, fnmatch
 threshold, globs = float(sys.argv[1]), sys.argv[2:]
-counts, survivors = {}, []
+counts, survivors, unchecked = {}, [], 0
 for line in open(".claude/.cache/mutmut-results.txt"):
     if ":" not in line:
         continue
     name, status = (s.strip() for s in line.rsplit(":", 1))
-    if not any(fnmatch.fnmatch(name, g) for g in globs) or status == "not checked":
+    if not any(fnmatch.fnmatch(name, g) for g in globs):
+        continue
+    if status == "not checked":
+        unchecked += 1
         continue
     counts[status] = counts.get(status, 0) + 1
     if status in ("survived", "no tests"):
         survivors.append(f"{name}: {status}")
 relevant = counts.get("killed", 0) + counts.get("survived", 0) + counts.get("no tests", 0)
+if not relevant and unchecked:
+    print(f"BLOCKED: mutmut checked none of {unchecked} mutants, see .claude/.cache/mutmut.log")
+    sys.exit(3)
 score = counts.get("killed", 0) / relevant if relevant else 1.0
 open(".claude/.cache/mutation-survivors.txt", "w").write("\n".join(survivors))
 print(f"mutation score {score:.2f} (min {threshold}) {counts}")

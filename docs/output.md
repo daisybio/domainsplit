@@ -352,8 +352,10 @@ report being non-empty.
   interaction; the pool the `ilp_candidates` negatives are drawn from.
 - `candidate_network/gene_pfam_mapping.json` — the gene → UniProt → Pfam lookup used to build it.
   Pass it back as `--negative_ppi_gene_mapping` to keep a re-run off the UniProt REST API.
-- `dropped_families.tsv` — families Pfam had nothing usable for, with a `reason` column.
-- `bias_analysis.html` — ppi-splitting's own MultiQC report on the splits it produced.
+- `dropped_families.tsv` — families Pfam had nothing usable for, with a `reason` column: `not_in_pfam` (Pfam has no
+  region for the family) or `no_eligible_instances` (Pfam has regions, but none on a protein allowed by `--instance_tier`).
+- `bias_analysis.html` — ppi-splitting's own MultiQC report on the splits it produced, including a domain
+  co-occurrence section built from the fetch's `cooccurrence.tsv`.
 
 </details>
 

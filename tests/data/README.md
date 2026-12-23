@@ -44,7 +44,7 @@ Real subsets, cut from files supplied 2026-08-17 and **not** in git:
 | `predicted_ddi_ppi_ppidm.tsv` (36 MB) | `ppidm.tsv`                                      | legacy `params.ppidm_tsv`, unset     |
 | `negatome_combined_pfam.txt` (45 KB)  | `negatome.txt`                                   | `params.url_negatome`                |
 | `negative_data_y2h_ms.pq` (2.7 GB)    | `negative_ppi.parquet`                           | `params.negative_ppi_parquet`        |
-| `Pfam-A.fasta.gz` (6.3 GB)            | `pfam/Pfam-A.fasta.gz`                           | ppi-splitting's `params.pfam_fasta`  |
+| `Pfam-A.regions.tsv.gz`               | `pfam/Pfam-A.regions.tsv.gz` (not generated, see the note above) | ppi-splitting's `params.pfam_regions` |
 | `Pfam-A.clans.tsv` (1.8 MB)           | `pfam/Pfam-A.clans.tsv.gz`                       | ppi-splitting's `params.pfam_clans`  |
 
 Only two of the 3did dump's 19 tables are kept: `insert_3did.py` joins `DDI1`

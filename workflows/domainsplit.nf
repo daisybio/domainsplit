@@ -462,6 +462,12 @@ Use all_species_reviewed or human_any_review_status.""")
             error("--${flag} is a ppi-splitting option domainsplit does not support (ADR 0015). Drop it; use --drop_homomer_ddi to remove self pairs.")
         }
     }
+    def overridden_seeds = ['split_seed', 'sampling_seed', 'training_seed', 'bias_seed'].findAll { key ->
+        params[key].toString() != params.seed.toString()
+    }
+    if (overridden_seeds) {
+        error("--${overridden_seeds.join(', --')} differ from --seed; domainsplit derives all four from --seed (ADR 0015). Set --seed instead.")
+    }
     // Trailing newline: with -ansi-log false, Nextflow 26 runs consecutive log.info messages together.
     log.info "ppi-splitting seeds: split=${params.split_seed} sampling=${params.sampling_seed} training=${params.training_seed} bias=${params.bias_seed}\n"
     // cooccurrence=yes: every row's files map passed to PPI_SPLITTING carries the fetch's cooccurrence.tsv.
