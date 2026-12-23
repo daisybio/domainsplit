@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.join(REPO, "bin"))
 import frozen_splits  # noqa: E402
 
 
+FETCH = ("sequences.fasta", "species.tsv", "instances.tsv", "cooccurrence.tsv", "dropped_families.tsv")
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
@@ -44,7 +47,7 @@ def master(path, extra_row=False, sequence="MKV"):
 def bundle(tmp_path):
     src = tmp_path / "src"
     ddis = write(src / "split_ddis.csv", "a,b\nPF1,PF2\nPF3,PF4\n")
-    fetch = [write(src / n, n) for n in ("sequences.fasta", "instances.tsv")]
+    fetch = [write(src / n, n) for n in FETCH]
     fam = [f"random:train:{write(src / 'f1' / 'train.csv', 'x')}",
            f"random:validation:{write(src / 'f2' / 'val.csv', 'y')}"]
     inst = [f"random:train:{write(src / 'i1' / 'train.csv', 'xi')}",
@@ -68,9 +71,11 @@ def test_export_layout(bundle):
     assert m["family"] == [{"method": "random", "split": "train", "path": "splits/family/random/train.csv"},
                            {"method": "random", "split": "validation", "path": "splits/family/random/validation.csv"}]
     assert open(out / "splits/instance/random/validation.csv").read() == "yi"
-    assert m["fetch"]["instances.tsv"] == "fetch/instances.tsv"
+    assert m["format"] == 3
+    assert m["fetch"] == {n: f"fetch/{n}" for n in FETCH}
     assert m["params"] == {"seed": "42"}
-    assert set(m["files"]) == {"fetch/sequences.fasta", "fetch/instances.tsv", "split_ddis/split_ddis.csv",
+    assert set(m["files"]) == {f"fetch/{n}" for n in FETCH} | {
+                               "split_ddis/split_ddis.csv",
                                "splits/family/random/train.csv", "splits/family/random/validation.csv",
                                "splits/instance/random/train.csv", "splits/instance/random/validation.csv"}
 
@@ -126,4 +131,12 @@ def test_verify_rejects_unhashed_reference(bundle):
     del m["files"]["splits/instance/random/train.csv"]
     json.dump(m, open(out / "bundle_manifest.json", "w"))
     with pytest.raises(SystemExit, match="without a hash"):
+        frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])
+
+
+def test_verify_rejects_format_2(bundle):
+    out, ddis = bundle
+    m = json.load(open(out / "bundle_manifest.json"))
+    json.dump(dict(m, format=2), open(out / "bundle_manifest.json", "w"))
+    with pytest.raises(SystemExit, match="format 2, this pipeline reads 3; re-export it"):
         frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])

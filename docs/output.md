@@ -363,7 +363,8 @@ report being non-empty.
 this run's instances and splits, so AF3 predictions queued against this run stay valid:
 
 - `fetch/`: FETCH_DOMAIN_META's `sequences.fasta`, `instances.tsv`, `species.tsv`,
-  `go_annotations.tsv` and `dropped_families.tsv` (the sampled domain instances).
+  `cooccurrence.tsv` and `dropped_families.tsv` (the sampled domain instances). Bundle format 3;
+  a `--frozen_splits` run refuses older bundles.
 - `split_ddis/split_ddis.csv`: the positive population handed to ppi-splitting.
 - `splits/{family,instance}/<method>/<split>.csv`: what ppi-splitting handed to INGEST_SPLITS.
 - `bundle_manifest.json`: SHA-256 of every file, the split list, the params the bundle depends on

@@ -4,8 +4,9 @@
 > the taxon and the review flag. `pfam/Pfam-A.fasta.gz` is gone: Pfam publishes it 90 % non-redundant,
 > which drops the human member of well-conserved families. `uniprot_id_mapping.dat.gz`
 > is gone too — the STRING map is built from the flat file's own `DR STRING;` lines.
-> The `interpro_cache` fixture keeps only `Pfam-A.dead`; `reviewed.list` and
-> `speclist.txt` existed solely for the old code path.
+> The Pfam download-cache fixture is gone: ppi-splitting 2.0.1 caches no Pfam
+> files, and the local `Pfam-A.regions.tsv.gz` and `Pfam-A.clans.tsv.gz` keep
+> `FETCH_DOMAIN_META` offline.
 >
 > `Pfam-A.regions.tsv.gz` was derived from the fixture set it replaces, and every
 > one of its regions slices out of the corresponding `uniprot_universe.dat.gz`
@@ -63,8 +64,8 @@ their real `start`/`end` offsets.
 | `uniprot_id_mapping.dat.gz`            | `params.url_uniprot_id_mapping`          |
 | `string.txt.gz`                        | `params.url_string`                      |
 | `pfam2go.txt`                          | `params.url_pfam2go`                     |
+| `go-basic.obo`                         | `params.url_go_obo`                      |
 | `gene_pfam_mapping.json`               | `params.negative_ppi_gene_mapping`       |
-| `pfam/interpro_cache/pfam-38.0/`       | under `params.cache_dir`                 |
 
 `uniprot_universe.dat.gz` is one flat file that `PARSE_SWISSPROT` splits back into
 a protein FASTA, a GO-term TSV, an accession→Pfam TSV and a STRING-id map, the way
@@ -118,19 +119,6 @@ the uniform draw these numbers assume and only growth helps the lumpy case.
 
 Rerun the measurement after any fixture regeneration — the numbers are a property
 of the family set, not of the family count.
-
-## The Pfam download cache
-
-`pfam/interpro_cache/pfam-38.0/` is ppi-splitting's release-keyed cache under
-`params.cache_dir`,
-pre-populated with `speclist.txt`, `reviewed.list` and an empty `Pfam-A.dead`.
-`fetch_domains.py` only downloads a file the cache does not have, so with these
-three present and `params.pfam_release` pinned to `38.0` (which skips the
-`Pfam.version` lookup) `FETCH_DOMAIN_META` makes no network request at all. The
-release string only labels the directory — it must match `params.pfam_release`.
-
-A run also *writes* `instances-<hash>.tsv` and `sequences-<hash>.fasta` into that
-directory; they are gitignored.
 
 ## The protein-universe tier entries
 
@@ -243,5 +231,3 @@ What the inversion needs:
 * `write_pfam_fixtures()` writes a gzipped 9-column TSV instead of a FASTA.
 * `write_dat_entry()` must emit `DR   STRING;` lines, so the STRING map has
   something to build from; the ids must match those in `string.txt.gz`.
-* `write_interpro_cache()` can go entirely: `speclist.txt`, `reviewed.list` and
-  `Pfam-A.dead` existed only for the old `fetch_domains.py`.

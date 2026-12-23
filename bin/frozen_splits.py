@@ -4,7 +4,7 @@
 `export` copies what a run handed from ppi-splitting to INGEST_SPLITS -- the
 family- and instance-level split CSVs per (method, split) -- together with
 FETCH_DOMAIN_META's outputs (the sampled domain instances and their sequences,
-species, GO and dropped families) and the positive population EXPORT_SPLIT_DDIS
+species, family co-occurrence and dropped families) and the positive population EXPORT_SPLIT_DDIS
 handed to ppi-splitting, into one directory with a bundle_manifest.json (SHA-256
 of every file, the split list, the params the bundle depends on).
 
@@ -31,7 +31,7 @@ import sys
 
 from write_run_manifest import membership_fingerprint, protein_fingerprint
 
-FORMAT = 2  # 2: fingerprints of the final master are required
+FORMAT = 3  # 2: fingerprints of the final master are required; 3: cooccurrence.tsv replaces go_annotations.tsv
 
 
 def sha256(path):
@@ -109,7 +109,7 @@ def verify(args):
     with open(os.path.join(args.bundle, "bundle_manifest.json")) as fh:
         manifest = json.load(fh)
     if manifest.get("format") != FORMAT:
-        sys.exit(f"bundle format {manifest.get('format')!r}, this pipeline reads {FORMAT}")
+        sys.exit(f"bundle format {manifest.get('format')!r}, this pipeline reads {FORMAT}; re-export it")
     referenced = ({manifest["split_ddis"]} | set(manifest["fetch"].values())
                   | {e["path"] for level in ("family", "instance") for e in manifest[level]})
     unlisted = sorted(referenced - set(manifest["files"]))

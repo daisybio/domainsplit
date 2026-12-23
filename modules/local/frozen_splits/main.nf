@@ -22,7 +22,7 @@ process EXPORT_FROZEN_SPLITS {
     container "docker.io/konstantinpelz/domainsplit-general:2.0.0"
 
     input:
-    path fetch_files,    stageAs: 'fetch/*'        // sequences.fasta, go_annotations.tsv, species.tsv, instances.tsv, dropped_families.tsv
+    path fetch_files,    stageAs: 'fetch/*'        // sequences.fasta, species.tsv, instances.tsv, cooccurrence.tsv, dropped_families.tsv
     path split_ddis,     stageAs: 'split_ddis/*'
     val  family_specs                               // [[method, split], ...] in the order of family_files
     path family_files,   stageAs: 'family??/*'

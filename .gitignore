@@ -226,11 +226,6 @@ test-eval-env/*
 !tests/data/
 !tests/data/**
 
-# ppi-splitting writes its sampled-instance cache next to the committed test fixtures
-tests/data/pfam/interpro_cache/*/instances-*.tsv
-tests/data/pfam/interpro_cache/*/sequences-*.fasta
-tests/data/pfam/interpro_cache/*/Pfam-A.fasta.gz
-
 # Local run artefacts
 gurobi.lic
 dag.mmd

@@ -63,8 +63,8 @@
                 "cache_dir": {
                     "type": "string",
                     "format": "directory-path",
-                    "description": "One cache root for every download this pipeline caches: ppi-splitting's Pfam/UniProt files under pfam-<release>/ and the per-organism STRING links under string/. Must be an absolute path on a filesystem every compute node shares. A convenience only: a cold run produces identical output.",
-                    "help_text": "ppi-splitting's own param name for this is interpro_cache, which is kept as a legacy alias; passing either works and cache_dir wins.",
+                    "description": "One cache root for the downloads this pipeline caches: the per-organism STRING links under string/, AlphaFold DB models under afdb-v<version>/ and InterPro metadata under interpro-<release>/. Must be an absolute path on a filesystem every compute node shares. A convenience only: a cold run produces identical output.",
+                    "help_text": "ppi-splitting's Pfam downloads are not cached; give pfam_regions and pfam_clans as local files to skip them.",
                     "fa_icon": "fas fa-database"
                 },
                 "uniprot_dat_urls": {
@@ -113,8 +113,14 @@
                 },
                 "url_pfam2go": {
                     "type": "string",
-                    "description": "URL of the Pfam2GO mapping file.",
+                    "description": "URL or local path of the Pfam2GO mapping file.",
                     "default": "https://current.geneontology.org/ontology/external2go/pfam2go",
+                    "fa_icon": "fas fa-link"
+                },
+                "url_go_obo": {
+                    "type": "string",
+                    "description": "URL or local path of go-basic.obo, which sorts ppi-splitting's per-family GO annotations into BP, MF and CC.",
+                    "default": "https://purl.obolibrary.org/obo/go/go-basic.obo",
                     "fa_icon": "fas fa-link"
                 },
                 "negative_ppi_parquet": {

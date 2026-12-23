@@ -1,0 +1,7 @@
+format-version: 1.2
+data-version: synthetic fixture
+
+[Term]
+id: GO:0005515
+name: protein binding
+namespace: molecular_function

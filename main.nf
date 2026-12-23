@@ -112,10 +112,17 @@ params {
     //      In validation.ignoreParams, so nothing else type-checks them.
     //      Keep in step with that list when the submodule is bumped.
     split_only: Boolean
+    bias_only: Boolean
+    precomputed_split: Boolean
+    robustness_test: Boolean
+    no_self_pairs: Boolean
+    split_seed: Integer
+    sampling_seed: Integer
+    training_seed: Integer
+    bias_seed: Integer
     cdhit_identity: Float
     cdhit_wordsize: Integer
     heatmap_max_per_split: Integer
-    kahip_seed: Integer
     kahip_k: Integer
     ilp_kahip_k: Integer
     train_split: Float
@@ -127,14 +134,10 @@ params {
     neg_ilp_lambda_taxon_pair: Float
     neg_ilp_lambda_self_loop: Float
     neg_ilp_lambda_jaccard: Float
+    neg_ilp_pool_factor: Integer
     neg_ilp_time_limit: Integer
     neg_ilp_mip_gap: Float
     ddi_select_max_sec: Integer
-    ddi_max_ilp_candidates: Integer
-    ddi_lambda_diversity: Float
-    ddi_shortlist_factor: Integer
-    ddi_select_verbose: Boolean
-    ddi_candidate_factor: Integer
 }
 
 include { DOMAINSPLIT  } from './workflows/domainsplit'

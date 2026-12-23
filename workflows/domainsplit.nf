@@ -27,7 +27,7 @@ include { SUBSET_SPLIT_DB             } from '../modules/local/subset_split_db/m
 include { PPI_SPLITTING               } from '../subworkflows/external/ppi-splitting/main.nf'
 include { FETCH_DOMAIN_META           } from '../subworkflows/external/ppi-splitting/processes/data_prep.nf'
 include { GET_LENGTHS                 } from '../subworkflows/external/ppi-splitting/processes/data_prep.nf'
-include { SUBSET_DOMAIN_DATA          } from '../subworkflows/external/ppi-splitting/processes/data_prep.nf'
+include { SUBSET_FETCHED_DATA         } from '../subworkflows/external/ppi-splitting/processes/data_prep.nf'
 include { EXPORT_FROZEN_SPLITS ; VERIFY_FROZEN_BUNDLE ; VERIFY_FROZEN_SPLITS ; CHECK_FROZEN_DB } from '../modules/local/frozen_splits/main.nf'
 
 // AF inclusion
@@ -219,8 +219,8 @@ def frozenBundle() {
         error("--frozen_splits ${dir}: no bundle_manifest.json (pass the published frozen_splits/ directory)")
     }
     def manifest = new groovy.json.JsonSlurper().parse(mf.toFile())
-    if (manifest.format != 2) {
-        error("--frozen_splits ${dir}: bundle format ${manifest.format}, this pipeline reads 2; re-export it")
+    if (manifest.format != 3) {
+        error("--frozen_splits ${dir}: bundle format ${manifest.format}, this pipeline reads 3; re-export it")
     }
     def diff = frozenParamKeys().findAll { k ->
         !manifest.params.containsKey(k) || manifest.params[k] != frozenParamValue(params[k])
@@ -275,7 +275,7 @@ def dropHomomer() {
 
 def metaOf(row) {
     def negsets = activeNegsets(row)
-    return [
+    def meta = [
         id                       : row.id,
         embedding_model          : params.embedding_model,
         cdhit_identity           : params.cdhit_identity,
@@ -293,13 +293,13 @@ def metaOf(row) {
         neg_ilp_time_limit       : params.neg_ilp_time_limit,
         neg_ilp_lambda_degree    : params.neg_ilp_lambda_degree,
         neg_ilp_lambda_taxon_pair: params.neg_ilp_lambda_taxon_pair,
-        // 0 under drop_homomer_ddi: see that param in nextflow.config.
-        neg_ilp_lambda_self_loop : dropHomomer() ? 0 : params.neg_ilp_lambda_self_loop,
-        // GO terms describe proteins, not domain families, so the Jaccard bias
-        // term has nothing to match on in DDI mode; ppi-splitting forces it to 0
-        // itself, and restating it here keeps the two metas identical.
-        neg_ilp_lambda_jaccard   : 0,
+        neg_ilp_lambda_self_loop : params.neg_ilp_lambda_self_loop,
+        neg_ilp_lambda_jaccard   : params.neg_ilp_lambda_jaccard,
+        neg_ilp_pool_factor      : params.neg_ilp_pool_factor,
     ]
+    // Upstream sets this key only when true, so other rows' task hashes stay put.
+    // It also zeroes the self-loop weight itself: ADR 0015.
+    return dropHomomer() ? meta + [no_self_pairs: true] : meta
 }
 
 // `git` output for the manifest, or a note why there is none: a run launched
@@ -455,6 +455,21 @@ Use all_species_reviewed or human_any_review_status.""")
     // log rather than from a guess about which defaults were in effect.
     log.info "protein universe: instance_tier=${tier} -> tiers=${params.instance_tiers}, taxa=${taxa ?: 'all species'}, ${uniprot_dats.size()} UniProt flat file(s): ${uniprot_dats.collect { u -> file(u).name }.join(', ')}"
 
+    // ppi-splitting run modes that domainsplit's three dataset rows and its
+    // ingest cannot handle: ADR 0015.
+    ['robustness_test', 'precomputed_split', 'bias_only', 'split_only', 'no_self_pairs'].each { flag ->
+        if (params[flag].toString().toBoolean()) {
+            error("--${flag} is a ppi-splitting option domainsplit does not support (ADR 0015). Drop it; use --drop_homomer_ddi to remove self pairs.")
+        }
+    }
+    // Trailing newline: with -ansi-log false, Nextflow 26 runs consecutive log.info messages together.
+    log.info "ppi-splitting seeds: split=${params.split_seed} sampling=${params.sampling_seed} training=${params.training_seed} bias=${params.bias_seed}\n"
+    // cooccurrence=yes: every row's files map passed to PPI_SPLITTING carries the fetch's cooccurrence.tsv.
+    splitRows().each { row ->
+        def meta = metaOf(row)
+        log.info "ppi-splitting row ${row.id}: no_self_pairs=${meta.no_self_pairs ?: 'absent'} self_loop=${meta.neg_ilp_lambda_self_loop} jaccard=${meta.neg_ilp_lambda_jaccard} cooccurrence=yes\n"
+    }
+
     input_pfam2go = file(params.url_pfam2go)
 
     //
@@ -512,10 +527,8 @@ Use all_species_reviewed or human_any_review_status.""")
     //
     families = EXPORT_UNION_FAMILIES(domainsplit_db_ddi, external_ddis).families
 
-    // Release-wide Pfam reference files and the download cache are run-global
-    // params on ppi-splitting's side; resolve them the same way DATA_PREP_DDI
-    // does, including absolutising the cache (FETCH_DOMAIN_META *writes* to it,
-    // so a relative path would land in the task's work dir and be deleted).
+    // Release-wide Pfam reference files are run-global params on ppi-splitting's
+    // side; resolve them the same way DATA_PREP_DDI does.
     clans_ch = params.pfam_clans
         ? channel.value(file(params.pfam_clans, checkIfExists: true))
         : channel.value([])
@@ -542,11 +555,11 @@ Use all_species_reviewed or human_any_review_status.""")
         def bundled = { name ->
             bundle_ok.map { _ok -> tuple([id: 'union'], frozen.dir.resolve(frozen.manifest.fetch[name])) }.first()
         }
-        fetched_sequences = bundled.call('sequences.fasta')
-        fetched_go        = bundled.call('go_annotations.tsv')
-        fetched_species   = bundled.call('species.tsv')
-        fetched_instances = bundled.call('instances.tsv')
-        fetched_dropped   = bundled.call('dropped_families.tsv')
+        fetched_sequences    = bundled.call('sequences.fasta')
+        fetched_species      = bundled.call('species.tsv')
+        fetched_instances    = bundled.call('instances.tsv')
+        fetched_cooccurrence = bundled.call('cooccurrence.tsv')
+        fetched_dropped      = bundled.call('dropped_families.tsv')
     }
     else {
         fetched = FETCH_DOMAIN_META(
@@ -554,13 +567,12 @@ Use all_species_reviewed or human_any_review_status.""")
             clans_ch,
             regions_ch,
             sprot_ch,
-            channel.value(cache_dir),
         )
-        fetched_sequences = fetched.sequences
-        fetched_go        = fetched.go_annotations
-        fetched_species   = fetched.species
-        fetched_instances = fetched.instances
-        fetched_dropped   = fetched.dropped_families
+        fetched_sequences    = fetched.sequences
+        fetched_species      = fetched.species
+        fetched_instances    = fetched.instances
+        fetched_cooccurrence = fetched.cooccurrence
+        fetched_dropped      = fetched.dropped_families
     }
 
     // The families Pfam had nothing usable for, one row per family with a
@@ -596,7 +608,6 @@ Use all_species_reviewed or human_any_review_status.""")
     union_sequences = fetched_sequences.map { _meta, f -> f }
     union_species   = fetched_species.map   { _meta, f -> f }
     union_instances = fetched_instances.map { _meta, f -> f }
-    union_go        = fetched_go.map        { _meta, f -> f }
 
     // The split population: 3did positives only, restricted to families that
     // actually resolved to instances. Under `instance_tier = human_reviewed` a
@@ -619,10 +630,11 @@ Use all_species_reviewed or human_any_review_status.""")
     }
     else {
         union_lengths = GET_LENGTHS(fetched_sequences).map { _meta, f -> f }
-        subset = SUBSET_DOMAIN_DATA(
+        // GO annotations come from ppi-splitting's own PFAM2GO step, not from here.
+        subset = SUBSET_FETCHED_DATA(
             split_ddis.map { ddis -> tuple([id: '3did'], ddis) },
             union_sequences,
-            union_go,
+            channel.value([]),
             union_species,
             union_lengths,
             union_instances,
@@ -639,8 +651,9 @@ Use all_species_reviewed or human_any_review_status.""")
             .combine(subset.sequences.map { _meta, f -> f })
             .combine(subset.species.map   { _meta, f -> f })
             .combine(subset.instances.map { _meta, f -> f })
+            .combine(fetched_cooccurrence.map { _meta, f -> f })
             .combine(candidate_network)
-            .map { row, ppis, sequences, species, instances, candidates ->
+            .map { row, ppis, sequences, species, instances, cooccurrence, candidates ->
                 // A candidate network is passed only to rows that actually ask for
                 // the `ilp_candidates` negative set; supplying it otherwise makes
                 // ppi-splitting warn and ignore it. An absent optional file is [],
@@ -652,6 +665,7 @@ Use all_species_reviewed or human_any_review_status.""")
                     go_annotations   : [],
                     species          : species,
                     domain_instances : instances,
+                    cooccurrence     : cooccurrence,
                     blast_results    : [],
                     candidate_network: wants_candidates ? candidates : [],
                     partition        : [],
@@ -836,7 +850,7 @@ Use all_species_reviewed or human_any_review_status.""")
         def fam  = specsAndFiles.call(family_splits)
         def inst = specsAndFiles.call(instance_splits)
         EXPORT_FROZEN_SPLITS(
-            fetched_sequences.mix(fetched_go, fetched_species, fetched_instances, fetched_dropped)
+            fetched_sequences.mix(fetched_species, fetched_instances, fetched_cooccurrence, fetched_dropped)
                 .map { _meta, f -> f }.collect(),
             split_ddis,
             fam.map { specs, _files -> specs },

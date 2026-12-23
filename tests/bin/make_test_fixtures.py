@@ -91,8 +91,6 @@ def parse_args():
                    help="records copied per family into the miniature Pfam-A.fasta.gz")
     p.add_argument("--hippie-pairs", type=int, default=40)
     p.add_argument("--parquet-rows", type=int, default=400)
-    p.add_argument("--pfam-release", default="38.0",
-                   help="release string; only labels the interpro_cache directory")
     p.add_argument("--seed", type=int, default=42)
     return p.parse_args()
 
@@ -291,7 +289,7 @@ def scan_pfam_fasta(path, wanted, max_per_family):
     return kept, seen
 
 
-def write_pfam_fixtures(out, records, clans_path, families, release):
+def write_pfam_fixtures(out, records, clans_path, families):
     pfam_dir = os.path.join(out, "pfam")
     os.makedirs(pfam_dir, exist_ok=True)
 
@@ -314,37 +312,6 @@ def write_pfam_fixtures(out, records, clans_path, families, release):
                 fh.write(line)
                 n += 1
     log(f"wrote {clans} ({n} of {len(wanted)} families have a clans row)")
-    return pfam_dir
-
-
-def write_interpro_cache(pfam_dir, release, mnemonics, accessions):
-    """Pre-populate ppi-splitting's download cache so FETCH_DOMAIN_META runs offline.
-
-    `fetch_domains.py` reads `speclist.txt` and `reviewed.list` through a
-    release-keyed cache and only downloads a file the cache does not have, so
-    writing them here removes the two remaining network calls (the third,
-    Pfam.version, is skipped by pinning `--pfam_release`).
-    """
-    cache = os.path.join(pfam_dir, "interpro_cache", f"pfam-{release}")
-    os.makedirs(cache, exist_ok=True)
-    with open(os.path.join(cache, "speclist.txt"), "w") as fh:
-        fh.write("Real code Taxon Node/Scientific name\n")
-        for mnemonic in sorted(mnemonics):
-            taxon = 9606 if mnemonic == "HUMAN" else 32644
-            fh.write(f"{mnemonic} E {taxon}: N=Homo sapiens\n")
-    with open(os.path.join(cache, "reviewed.list"), "w") as fh:
-        # Every accession in the fixture counts as reviewed, so each instance
-        # lands in the `human_reviewed` stratum -- the one every tier fills first.
-        for acc in sorted(accessions):
-            fh.write(f"{acc}\n")
-    # Pfam-A.dead is fetched when an accession fails to resolve. Empty is a valid
-    # dead list (the parser looks for `#=GF AC` lines) and closes the last hole
-    # through which a test run could reach the network.
-    with open(os.path.join(cache, "Pfam-A.dead"), "w") as fh:
-        fh.write("")
-    log(f"wrote {cache}/{{speclist.txt,reviewed.list,Pfam-A.dead}} "
-        f"({len(accessions)} reviewed accessions)")
-    return cache
 
 
 # ---------------------------------------------------------------------------
@@ -604,6 +571,12 @@ def write_enrich_fixtures(out, records, families, swissprot_rows):
             fh.write(f"Pfam:{family} {family}_name > GO:protein binding ; GO:0005515\n")
     log(f"wrote {pfam2go} ({len(families)} families)")
 
+    go_obo = os.path.join(out, "go-basic.obo")
+    with open(go_obo, "w") as fh:
+        fh.write("format-version: 1.2\ndata-version: synthetic fixture\n\n"
+                 "[Term]\nid: GO:0005515\nname: protein binding\nnamespace: molecular_function\n")
+    log(f"wrote {go_obo}")
+
     # STRING ids and the UniProt -> STRING mapping INSERT_PPI joins them through.
     ensp = {acc: f"9606.ENSP{i:011d}" for i, acc in enumerate(sorted(proteins))}
     mapping = os.path.join(out, "uniprot_id_mapping.dat.gz")
@@ -733,14 +706,7 @@ def main():
     if not ppidm_keep and not negatome_keep:
         log("WARNING: no external pair survived, so the external test set will be empty")
 
-    pfam_dir = write_pfam_fixtures(out, records, src("Pfam-A.clans.tsv"), families, args.pfam_release)
-    mnemonics, accessions = set(), set()
-    for family in families:
-        for header, _seq in records[family]:
-            m = PFAM_HEADER_RE.match(header[1:])
-            mnemonics.add(m["entry"].rsplit("_", 1)[-1])
-            accessions.add(m["acc"])
-    write_interpro_cache(pfam_dir, args.pfam_release, mnemonics, accessions)
+    write_pfam_fixtures(out, records, src("Pfam-A.clans.tsv"), families)
 
     hippie_rows, swissprot_rows = build_hippie_and_swissprot(
         src("HIPPIE-current.txt"), families, args.hippie_pairs, 0.63, rng

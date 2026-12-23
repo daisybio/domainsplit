@@ -99,14 +99,14 @@ report those proteins rather than leaving the gap to be re-investigated.
 
 ### Caching downloads
 
-`cache_dir` is one directory for every download the pipeline caches — the Pfam and
-UniProt files under `pfam-<release>/`, the per-organism STRING files under
-`string/`. It **must be an absolute path on a filesystem every compute node
-shares**; node-local scratch gives each task its own cold cache. It is a
-convenience only: a cold run produces identical output.
-
-`interpro_cache` is ppi-splitting's own name for the same directory and still
-works as an alias; `cache_dir` wins when both are given.
+`cache_dir` is one directory for the downloads the pipeline caches: the
+per-organism STRING files under `string/`, AlphaFold DB models under
+`afdb-v<version>/` and InterPro metadata under `interpro-<release>/`. It does not
+cover Pfam: ppi-splitting no longer caches its Pfam downloads, so pass
+`--pfam_regions` and `--pfam_clans` as local files to skip them. It **must be an
+absolute path on a filesystem every compute node shares**; node-local scratch
+gives each task its own cold cache. It is a convenience only: a cold run produces
+identical output.
 
 > [!WARNING]
 > Do not use `-c <file>` to specify parameters as this will result in errors. Custom config files specified with `-c` must only be used for [tuning process resource specifications](https://nf-co.re/docs/running/run-pipelines#configuring-pipelines), other infrastructural tweaks (such as output directories), or module arguments (args).
