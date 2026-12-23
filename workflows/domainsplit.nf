@@ -172,7 +172,11 @@ def rejectBareFlag(name) {
 // splits; the external sources decide the family union FETCH_DOMAIN_META covered.
 def frozenParamKeys() {
     ['seed', 'instance_tier', 'instance_tiers', 'swissprot_taxon_ids', 'drop_homomer_ddi',
-     'ppi_splitting_multi_negset', 'external_test_sources', 'external_test_balance', 'ppidm_classes']
+     'ppi_splitting_multi_negset', 'external_test_sources', 'external_test_balance', 'ppidm_classes',
+     'ddi_examples_target', 'ddi_examples_pool_factor', 'ppidm_alpha', 'ppidm_weight_iterations',
+     'ppidm_source_weights', 'ppidm_score_threshold', 'ppidm_hippie_min_score', 'ppidm_string_min_score',
+     'ppidm_intact_min_miscore', 'ppidm_biogrid_min_pubs', 'ppidm_string_taxa', 'ppidm_tsv', 'hippie_min_score',
+     'split_train_fraction', 'split_val_fraction', 'split_test_fraction']
 }
 
 // Comparable string form: a list and its comma-joined string, and `a,b` vs
@@ -217,7 +221,9 @@ def frozenBundle() {
     if (manifest.format != 2) {
         error("--frozen_splits ${dir}: bundle format ${manifest.format}, this pipeline reads 2; re-export it")
     }
-    def diff = frozenParamKeys().findAll { k -> manifest.params[k] != frozenParamValue(params[k]) }
+    def diff = frozenParamKeys().findAll { k ->
+        !manifest.params.containsKey(k) || manifest.params[k] != frozenParamValue(params[k])
+    }
     if (diff) {
         error("--frozen_splits ${dir} was exported with different params: " +
             diff.collect { k -> "${k}=${manifest.params[k]} (this run: ${params[k]})" }.join(', '))
@@ -475,6 +481,8 @@ Use all_species_reviewed or human_any_review_status.""")
 
     empty_db = INIT_DOMAINSPLIT_DB().domainsplit_db
 
+    def frozen = frozenBundle()
+
     //
     // 3did into the database; every other source parsed to a normalized TSV.
     //
@@ -486,7 +494,7 @@ Use all_species_reviewed or human_any_review_status.""")
         params.url_hippie,
         params.ppidm_tsv,
         params.negative_ppi_parquet,
-        splitRows().any { row -> 'ilp_candidates' in activeNegsets(row) },
+        !frozen && splitRows().any { row -> 'ilp_candidates' in activeNegsets(row) },
     )
 
     domainsplit_db_ddi = COLLECT_DDI_DATA.out.domainsplit_db
@@ -526,7 +534,6 @@ Use all_species_reviewed or human_any_review_status.""")
 
     // A frozen run takes FETCH_DOMAIN_META's outputs (the sampled instances) and
     // the splits from the bundle instead of drawing them again.
-    def frozen = frozenBundle()
     if (frozen) {
         log.info "--frozen_splits ${frozen.dir}: FETCH_DOMAIN_META and PPI_SPLITTING are skipped; instances and splits come from the bundle."
         // Nothing reads a bundle file before VERIFY_FROZEN_BUNDLE has hashed them all.
@@ -982,7 +989,7 @@ Use all_species_reviewed or human_any_review_status.""")
         // [] when --external_test_sources left that source out.
         (ppidmComputed() || externalSourceWanted('single_domain_ppi')) && params.url_hippie ? file(params.url_hippie) : [],
         params.ppidm_tsv ? file(params.ppidm_tsv, checkIfExists: true) : [],
-        params.negative_ppi_parquet ? file(params.negative_ppi_parquet, checkIfExists: true) : [],
+        !frozen && params.negative_ppi_parquet ? file(params.negative_ppi_parquet, checkIfExists: true) : [],
         // COMPUTE_PPIDM's report and per-source counts, hashed and summarised;
         // [] when PPIDM is not computed.
         COLLECT_DDI_DATA.out.ppidm_report.mix(COLLECT_DDI_DATA.out.ppidm_sources).collect().ifEmpty([]),
