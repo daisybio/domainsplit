@@ -1,3 +1,5 @@
+// Despite the name, this also parses TrEMBL when `instance_tier` admits unreviewed
+// entries. The Pfam map stays reviewed-only in every tier.
 process PARSE_SWISSPROT {
     tag "parse_swissprot"
     label 'process_low'

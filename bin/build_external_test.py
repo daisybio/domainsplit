@@ -6,8 +6,9 @@ held-out evaluation set.  By the insert rules in ``ddi_db_utils`` a pair that an
 protected source claimed was dropped at insert time, so every DDI this script
 sees is guaranteed never to have appeared in *any* split of *any* negative set --
 strictly stronger than "not in train/validation", and the reason the external
-test set needs no ILP, no protein-universe accounting and no leakage analysis of
-its own.
+test set needs no ILP of its own.  Only the family *pair* is unseen: its
+families, proteins and similar sequences may occur in train/validation, so
+claims of protein- or family-level independence need their own leakage analysis.
 
 For each such DDI ``(A, B)`` it samples up to ``--target`` instance pairs, one
 instance of A and one of B, whose **parent proteins are distinct** -- a pair of
@@ -72,7 +73,9 @@ def parse_args():
     p.add_argument("--sources", default="",
                    help="comma-separated source tokens (e.g. 'PPIDM_Gold,negatome'); a DDI enters the "
                         "test set if any of its tokens is listed. Empty = every external source.")
-    p.add_argument("--balance", choices=["none", "uniform"], default="none")
+    p.add_argument("--balance", choices=["none", "uniform"], default="none",
+                   help="uniform: drop homomer pairs, then subsample the larger label to the smaller; "
+                        "none: keep every selected DDI, homomers included")
     p.add_argument("--dropped-out", required=True)
     # Optional only so direct callers (tests) need not name it; the module always passes it.
     p.add_argument("--balance-out")

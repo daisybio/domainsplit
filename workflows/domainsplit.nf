@@ -55,7 +55,8 @@ include { FETCH_INTERPRO_METADATA     } from '../modules/local/export_metadata/f
       minimal_leakage  ILP split, ILP negatives; the main product.
       external_test    same as minimal_leakage but with no internal test set --
                        its test split is BUILD_EXTERNAL_TEST's external DDIs,
-                       which are unseen by construction (see §2 of the plan).
+                       whose family pairs are in no other split (see §2 of the plan);
+                       their families and proteins may be in train/validation.
 
     `ilp_candidates` is the ILP sampler restricted to the candidate network of
     Pfam pairs tested together often but never reported interacting, so it yields
@@ -457,11 +458,11 @@ Use all_species_reviewed or human_any_review_status.""")
     input_pfam2go = file(params.url_pfam2go)
 
     //
-    // One pass over the UniProt flat files, six consumers. See the
+    // One pass over the UniProt flat files, five consumers. See the
     // `uniprot_dat_urls` comment in nextflow.config for why this is a parse of
     // static FTP files rather than two REST stream queries.
     //
-    // The sixth consumer is FETCH_DOMAIN_META, which needs them as the protein
+    // The fifth consumer is FETCH_DOMAIN_META, which needs them as the protein
     // universe -- handed the raw files rather than a PARSE_SWISSPROT output,
     // because it needs sequences and taxa for every accession Pfam might name,
     // which is a superset of what the enrichment outputs carry.

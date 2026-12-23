@@ -67,7 +67,8 @@ random split, so HRNI can be compared without the family-disjoint split as a con
 **h**igh-**r**eplication **n**on-**i**nteractions: negatives drawn from the candidate network of
 Pfam pairs a Y2H/MS screen tested without finding an interaction. `external_test`'s `test` split is
 not an internal held-out slice at all — it is the external DDIs (PPIDM / single-domain-PPI /
-Negatome), unseen by construction.
+Negatome). Their family pairs occur in no other split by construction, but their individual families,
+proteins and similar sequences may.
 
 The two internal test sets are named for the sampler that drew their negatives, because they
 are not one test set at two class ratios. `test_uniform_1_10` is always drawn uniformly at 1:10.

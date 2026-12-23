@@ -98,7 +98,7 @@
                 },
                 "string_min_score": {
                     "type": "number",
-                    "description": "Minimum STRING combined_score for an edge to enter protein_protein_interaction. 0 keeps every edge (the historical behaviour); a links file starts at STRING's own floor of 150 and aggregates every channel, text-mining and predicted included. STRING's published cutoffs are 400 (medium) and 700 (high).",
+                    "description": "Minimum STRING combined_score for an edge to enter protein_protein_interaction, inclusive (>=); ppidm_string_min_score is strict (>) instead. 0 keeps every edge (the historical behaviour); a links file starts at STRING's own floor of 150 and aggregates every channel, text-mining and predicted included. STRING's published cutoffs are 400 (medium) and 700 (high).",
                     "default": 0.0,
                     "minimum": 0,
                     "maximum": 1000,
@@ -228,7 +228,7 @@
                 },
                 "hippie_min_score": {
                     "type": "number",
-                    "description": "Minimum HIPPIE confidence score (column 5) required to keep a PPI row when inferring single-domain positive DDIs.",
+                    "description": "Minimum HIPPIE confidence score (column 5) required to keep a PPI row when inferring single-domain positive DDIs, inclusive (>=); ppidm_hippie_min_score is strict (>) instead.",
                     "default": 0.63,
                     "minimum": 0,
                     "maximum": 1,
@@ -344,7 +344,7 @@
                 },
                 "external_test_balance": {
                     "type": "string",
-                    "description": "'uniform' drops homo pairs and subsamples the larger class (positives vs negatives) to the smaller, seeded; fails if a class is empty. 'none' keeps every selected DDI.",
+                    "description": "'uniform' drops homomer pairs (same Pfam family on both sides), whatever drop_homomer_ddi says, and subsamples the larger class (positives vs negatives) to the smaller, seeded; fails if a class is empty. 'none' keeps every selected DDI, homomers included.",
                     "default": "uniform",
                     "enum": ["uniform", "none"],
                     "fa_icon": "fas fa-balance-scale"
@@ -429,7 +429,7 @@
                 },
                 "afdb_max_mismatch_rate": {
                     "type": "number",
-                    "description": "Drop a protein whose AFDB model disagrees with this run's UniProt sequence on more than this fraction of residues (the model was predicted from an older sequence version).",
+                    "description": "Drop a protein whose AFDB model disagrees with this run's UniProt sequence on more than this fraction of residues (the model was predicted from an older sequence version). The structure enrichment applies the same limit to each domain window of an AF3 or AFDB complex, and rejects the window's structure when it is exceeded.",
                     "default": 0.02,
                     "minimum": 0,
                     "maximum": 1,
