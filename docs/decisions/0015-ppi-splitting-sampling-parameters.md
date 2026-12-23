@@ -8,7 +8,7 @@ ppi-splitting 2.0.1 replaced its single `seed` and `kahip_seed` with `split_seed
 
 ## Decision
 
-- **One seed.** domainsplit's `seed` sets all four upstream seeds. `kahip_seed` is removed.
+- **One seed.** domainsplit's `seed` sets all four upstream seeds. `kahip_seed` is removed. An explicit `split_seed`, `sampling_seed`, `training_seed` or `bias_seed` that differs from `seed` stops the run at launch (added 2026-12-23 after the final-phase review), because a command-line value would otherwise override the derived one without a warning.
 - **Jaccard term on.** `metaOf` no longer forces `neg_ilp_lambda_jaccard` to 0. The row takes `params.neg_ilp_lambda_jaccard`, which is upstream's default (1.0) unless given on the command line. It is not a frozen key, because a frozen run does not sample.
 - **Homomers through `no_self_pairs`.** With `drop_homomer_ddi`, `metaOf` sets `no_self_pairs: true` on all three rows and no longer overrides `neg_ilp_lambda_self_loop`. Without it, the key is absent from meta, as upstream expects. domainsplit's own homomer drop in `EXPORT_SPLIT_DDIS` and `PRUNE_UNREPRESENTED_DDIS` stays, so `pruned_homomer` in the attrition report and the frozen positive population are unchanged.
 - **Upstream run modes are refused.** `robustness_test`, `precomputed_split`, `bias_only`, `split_only` and `no_self_pairs` stay unexposed (in `validation.ignoreParams`), and domainsplit stops at launch with an error naming the flag if any of them is set to true.
