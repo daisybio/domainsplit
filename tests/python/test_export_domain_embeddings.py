@@ -159,6 +159,19 @@ def test_total_key_mismatch_is_fatal():
         assert "have diverged" in done.stderr + done.stdout
 
 
+def test_instance_in_two_chunks_is_fatal(tmp_path):
+    import pytest
+    from export_domain_embeddings import index_chunks
+
+    build(tmp_path)
+    chunks = [str(tmp_path / f"chunk{i}") for i in (1, 2)]
+    assert len(index_chunks(chunks)) == len(INSTANCES) - 1
+    with h5py.File(chunks[1], "a") as h5:
+        h5.create_dataset("PF00001_P11111_10_20", data=np.zeros(DIM, dtype="float16"))
+    with pytest.raises(SystemExit, match="PF00001_P11111_10_20 is in two chunks, .*chunk1 and .*chunk2"):
+        index_chunks(chunks)
+
+
 if __name__ == "__main__":
     test_layout_matches_the_benchmark_lookup()
     test_root_attributes_are_the_cross_run_guard()

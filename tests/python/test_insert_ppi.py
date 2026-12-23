@@ -116,7 +116,7 @@ def test_multi_species_links_insert_without_taxon_bookkeeping():
         ("P11111", "P22222", 900.0),
         ("Q33333", "Q44444", 800.0),
     }, got
-    assert "3 read, 2 inserted" in proc.stdout, proc.stdout
+    assert "3 read, 2 offered" in proc.stdout, proc.stdout
 
 
 def test_per_taxon_counters_localise_a_broken_join():
@@ -131,8 +131,8 @@ def test_per_taxon_counters_localise_a_broken_join():
     with tempfile.TemporaryDirectory() as tmp:
         proc = run(tmp, rows)
 
-    assert "9606: read=1 inserted=1" in proc.stdout, proc.stdout
-    assert "10090: read=2 inserted=0 unmapped=2" in proc.stdout, proc.stdout
+    assert "9606: read=1 offered=1" in proc.stdout, proc.stdout
+    assert "10090: read=2 offered=0 unmapped=2" in proc.stdout, proc.stdout
     assert "1 taxa contributed edges but none that resolved" in proc.stdout, proc.stdout
 
 

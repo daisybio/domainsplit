@@ -24,10 +24,15 @@ import subprocess
 import sys
 import tempfile
 
+import pytest
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BIN = os.path.join(REPO, "bin")
 sys.path.insert(0, BIN)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import ingest_split_membership  # noqa: E402
+from split_io import read_fasta, read_instances_tsv  # noqa: E402
 
 NEGATIVES = os.path.join(BIN, "ingest_sampled_negatives.py")
 MEMBERSHIP = os.path.join(BIN, "ingest_split_membership.py")
@@ -230,6 +235,47 @@ def test_negative_colliding_with_3did_positive_is_dropped():
         conn.close()
         with open(unresolved) as fh:
             assert "label_mismatch" in fh.read()
+
+
+def test_membership_rejects_wrong_family_and_reports_incomplete_rows(tmp_path, monkeypatch, capsys):
+    db = str(tmp_path / "domainsplit.sqlite3")
+    ids = seed_db(db)
+    a, b = POSITIVES[0]
+    path = tmp_path / "rows.csv"
+    report = tmp_path / "report.tsv"
+    monkeypatch.setattr(sys, "argv", [
+        "x", "--db", db, "--split", f"random:train:{path}", "--unresolved-out", str(report),
+        "--versions", str(tmp_path / "v.yml"), "--process-name", "T"])
+
+    write_instance_csv(path, [("", ids[b], 1, a, b), (ids[a], ids[b], 1, a, b),
+                              (ids[b], ids[a], 1, b, a),
+                              (ids[a], ids[b], 0, a, b), ("x", ids[b], 1, a, b),
+                              (ids["PF00001"], ids["PF00003"], 1, "PF00001", "PF00003")])
+    ingest_split_membership.main()
+    log = capsys.readouterr().out
+    assert "incomplete_row = 1" in log and "recorded = 1" in log
+    assert [line.split("\t")[-1] for line in report.read_text().splitlines()[1:]] == [
+        "incomplete_row", "label_mismatch", "unknown_instance", "no_ddi_row"]
+
+    for other in (ids[b], "x"):   # "x" is unknown, so only the per-instance check can catch it
+        write_instance_csv(path, [(ids["PF00003"], other, 1, a, b)])
+        with pytest.raises(SystemExit, match="not to a declared family"):
+            ingest_split_membership.main()
+
+    # Each instance is in a declared family, but together they are not the declared pair.
+    write_instance_csv(path, [(ids[a], ids[a], 1, a, b)])
+    with pytest.raises(SystemExit, match="not to the declared pair"):
+        ingest_split_membership.main()
+
+
+def test_tsv_and_fasta_readers(tmp_path):
+    tsv = tmp_path / "instances.tsv"
+    header = "instance_id family clan protein_id start end taxon_id source_db".split()
+    tsv.write_text("\t".join(header) + "\n" + "\t".join(header) + "\n")
+    assert [r["family"] for r in read_instances_tsv(tsv)] == ["family"]
+    fasta = tmp_path / "s.fasta"
+    fasta.write_text(">a desc\nMK\n\nL\n>b\nA\n")
+    assert read_fasta(fasta) == {"a": "MKL", "b": "A"}
 
 
 if __name__ == "__main__":

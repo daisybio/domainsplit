@@ -69,7 +69,7 @@ def test_balanced_masks_higher_label_down(tmp_path):
     # Kept = the two lowest hash ranks of the covered positives.
     keys = sorted((bsc.zlib.crc32(f"42:PF{d:05d}:PF{d + 500:05d}".encode()), d) for d in range(1, 5))
     assert {d for (d,) in masked} == {d for _k, d in keys[2:]}
-    assert summary["masked_ddis"] == 2 and summary["actions"] == {"m/train": "balanced"}
+    assert summary["masked_ddi_split_memberships"] == 2 and summary["actions"] == {"m/train": "balanced"}
 
 
 def test_low_coverage_masks_whole_split(tmp_path):
@@ -92,6 +92,6 @@ def test_threshold_boundary(tmp_path):
 def test_off_reports_only(tmp_path):
     conn, rep, summary = run(tmp_path, BAL, enabled="false")
     assert rep[("train", "positive")]["action"] == "off"
-    assert summary["masked_ddis"] == 0
+    assert summary["masked_ddi_split_memberships"] == 0
     assert conn.execute("SELECT SUM(has_structure), SUM(has_structure_raw) "
                         "FROM ddi_split_membership").fetchone() == (6, 6)

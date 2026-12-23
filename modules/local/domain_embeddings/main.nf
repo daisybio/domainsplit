@@ -221,11 +221,12 @@ workflow generate_domain_embeddings {
                 .map { model, fasta, h5 -> tuple(model, fasta, model == 'esm3_structure' ? h5 : []) }
         )
 
-        // No `size:` on the groupTuple: shard_fasta.py emits min(num_shards,
-        // records) shards, so a fixture smaller than `embedding_shards` would hang
-        // a sized group. Every chunk has to be finished before the export anyway.
+        // No `size:` on the groupTuple: shard_fasta.py emits at most
+        // min(num_shards, records) shards (ceiling-sized chunks can use up the
+        // records early), so a sized group could hang. Every chunk has to be
+        // finished before the export anyway.
         embeddings = EXPORT_DOMAIN_EMBEDDINGS(
-            chunks.chunk.groupTuple().combine(domainsplit_db)
+            chunks.chunk.groupTuple(sort: { a, b -> a.name <=> b.name }).combine(domainsplit_db)
         ).embeddings
 
         ch_versions = ch_versions.mix(

@@ -9,8 +9,10 @@ under <cache>/interpro-<release>/<pfam>.json, the release is read from the API
 root before fetching, and a release change while fetching is fatal: a cache
 directory never mixes releases.
 
---release pins a release. When the live release differs, nothing is fetched:
-every family must already be in <cache>/interpro-<pin>/, else the run fails.
+--release pins a release. When every family is already in
+<cache>/interpro-<pin>/, no request is made and the summary's live releases are
+null. Otherwise the missing families are fetched if the pin is the live release,
+and the run fails without fetching if it is not.
 
 Per family: an entry the API does not have (HTTP 204/404) gives empty
 (NaN) counters, never 0 (the helper filled 0). For an existing entry a
@@ -26,6 +28,7 @@ Output: --out TSV (pfam_id + interpro_* columns) and --summary JSON
 
 import argparse
 import csv
+import http.client
 import json
 import os
 import re
@@ -91,7 +94,8 @@ def get(url, tries=6, timeout=60):
             if e.code == 429:  # pause every thread, not just this one
                 with _pause_lock:
                     _pause["until"] = max(_pause["until"], time.monotonic() + wait)
-        except (urllib.error.URLError, TimeoutError, ConnectionError, EmptyResponse, json.JSONDecodeError):
+        except (urllib.error.URLError, http.client.IncompleteRead, TimeoutError, ConnectionError,
+                EmptyResponse, json.JSONDecodeError):
             if attempt >= tries - 1:
                 raise
         time.sleep(wait)
@@ -141,6 +145,24 @@ def read_cached(path):
     return rec if valid(rec) else None
 
 
+def split_by_cache(cache, pfams):
+    """({pfam: record} for the valid cached records, [pfams to fetch])."""
+    records = {pf: read_cached(os.path.join(cache, f"{pf}.json")) for pf in pfams}
+    todo = [pf for pf in pfams if records[pf] is None]
+    return {pf: rec for pf, rec in records.items() if rec is not None}, todo
+
+
+def exit_if_not_live(release, live, todo, cache_dir):
+    if release == live:
+        return
+    if not cache_dir:
+        raise SystemExit(f"--interpro_release {release} differs from the live release {live}; "
+                         "its counters can only come from cache_dir, which is not set. Missing "
+                         f"famil(ies): {', '.join(todo)}")
+    raise SystemExit(f"--interpro_release {release} is not live (live: {live}) and {len(todo)} famil(ies) "
+                     f"are missing from or invalid in {cache_dir}/interpro-{release}: {', '.join(todo)}")
+
+
 def write_atomic(path, record):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-", suffix=".json")
     with os.fdopen(fd, "w") as f:
@@ -177,24 +199,13 @@ def main(argv=None):
     if args.release and not RELEASE_RE.fullmatch(args.release):
         raise SystemExit(f"--interpro_release {args.release!r} is not a release number like 111.0")
     pfams = membership_pfams(args.db)
-    live, live_pfam = live_release()
+    live, live_pfam = (None, None) if args.release else live_release()
     release = args.release or live
-    offline = release != live
-    if offline and not args.cache_dir:
-        raise SystemExit(f"--interpro_release {release} differs from the live release {live}; "
-                         "its counters can only come from cache_dir, which is not set")
     cache = os.path.join(args.cache_dir or ".", f"interpro-{release}")
-
-    records, todo = {}, []
-    for pf in pfams:
-        rec = read_cached(os.path.join(cache, f"{pf}.json"))
-        if rec is None:
-            todo.append(pf)  # absent, truncated or malformed: refetched when live
-        else:
-            records[pf] = rec
-    if offline and todo:
-        raise SystemExit(f"--interpro_release {release} is not live (live: {live}) and {len(todo)} "
-                         f"famil(ies) are missing from or invalid in {cache}, e.g. {todo[:5]}")
+    records, todo = split_by_cache(cache, pfams)
+    if args.release and todo:
+        live, live_pfam = live_release()
+        exit_if_not_live(release, live, todo, args.cache_dir)
 
     # Fetched records stay in memory until the release is confirmed unchanged,
     # so a failed or straddling run never writes into the cache.

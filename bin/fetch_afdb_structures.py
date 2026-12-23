@@ -22,7 +22,8 @@ Output:
   --report     one row per accession: status, coverage, mismatch rate, detail.
 
 Downloads land in `<cache-dir>/afdb-v<version>/` (gzip), so a second run is a
-read. Runs on a CPU node; the GPU task only reads the H5.
+read. A cached file that fails to parse is deleted and downloaded once more
+before it is reported as `parse_failed`. Runs on a CPU node; the GPU task only reads the H5.
 """
 
 import argparse
@@ -33,13 +34,15 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
 
 URL_TEMPLATE = "https://alphafold.ebi.ac.uk/files/AF-{acc}-F1-model_v{version}.pdb"
 BACKBONE = (0, 1, 2)  # N, CA, C in atom37 order
 # AFDB serves files from a cloud bucket that answers 403, not 404, for some absent
 # models (measured: all 1682 failures of an all_species_reviewed run, re-checked by curl).
 NOT_IN_AFDB = ("403", "404")
-REPORT_COLUMNS = ("uniprot_id", "status", "length", "placed", "mismatch_rate", "coverage", "detail")
+REPORT_COLUMNS = ("uniprot_id", "status", "length", "residues_examined", "mismatch_rate", "coverage", "detail")
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +54,7 @@ def place_on_uniprot(residue_index, chain_seq, atom37, plddt, uniprot_seq, min_p
     """Place a chain's residues at their UniProt positions.
 
     `residue_index` holds 1-based UniProt positions (AFDB numbering). Returns
-    `(coords, placed, mismatch_rate)`: `coords` is (len(uniprot_seq), 37, 3)
+    `(coords, examined, mismatch_rate)`: `coords` is (len(uniprot_seq), 37, 3)
     float32, NaN where nothing was placed or pLDDT < `min_plddt`. A residue
     whose position falls outside the UniProt sequence counts as a mismatch,
     since that is the same symptom: the model's numbering is not this sequence's.
@@ -59,15 +62,15 @@ def place_on_uniprot(residue_index, chain_seq, atom37, plddt, uniprot_seq, min_p
     import numpy as np
 
     coords = np.full((len(uniprot_seq), 37, 3), np.nan, dtype=np.float32)
-    placed = mismatches = 0
+    examined = mismatches = 0
     for i, pos in enumerate(residue_index):
-        placed += 1
+        examined += 1
         if not 1 <= pos <= len(uniprot_seq) or chain_seq[i] != uniprot_seq[pos - 1]:
             mismatches += 1
             continue
         if plddt[i] >= min_plddt:
             coords[pos - 1] = atom37[i]
-    return coords, placed, (mismatches / placed if placed else 1.0)
+    return coords, examined, (mismatches / examined if examined else 1.0)
 
 
 def backbone_resolved(coords):
@@ -160,15 +163,38 @@ def parse_model(path):
     ESM's parser, so the atom37 layout is by construction the one ESM3's
     structure encoder expects. `is_predicted` reads the B-factor as pLDDT.
     """
+    with gzip.open(path, "rt") as fh:
+        pdb = fh.read()
+
     from esm.utils.structure import protein_chain
     from esm.utils.structure.protein_chain import ProteinChain
 
-    with gzip.open(path, "rt") as fh:
-        chain = ProteinChain.from_pdb(io.StringIO(fh.read()), chain_id="A", is_predicted=True)
+    chain = ProteinChain.from_pdb(io.StringIO(pdb), chain_id="A", is_predicted=True)
     # esm >= 3.4 divides the B-factor by PLDDT_B_FACTOR_SCALE (pLDDT in 0-1); older
     # esm returns it raw. --min-plddt is on AFDB's 0-100 scale, so undo the division.
     plddt = chain.confidence * getattr(protein_chain, "PLDDT_B_FACTOR_SCALE", 1.0)
     return chain.residue_index.tolist(), chain.sequence, chain.atom37_positions, plddt
+
+
+def load_model(path, status, refetch):
+    """`(model, status, detail)`; model is None when there is no file or it does not parse.
+
+    A cached file that fails to parse is deleted and `refetch()` is tried once.
+    """
+    for retry in (status == "cached", False):
+        if path is None:
+            return None, status, status
+        try:
+            return parse_model(path), status, ""
+        except ImportError:  # a broken esm install says nothing about the file: keep the cache
+            raise
+        except Exception as exc:  # per-protein, not fatal
+            detail = f"{type(exc).__name__}: {exc}"[:200]
+        if not retry:
+            break
+        Path(path).unlink(missing_ok=True)
+        path, status = refetch()
+    return None, "parse_failed", detail
 
 
 def main() -> int:
@@ -217,25 +243,24 @@ def main() -> int:
                 row["status"] = "no_uniprot_sequence"
                 continue
             row["length"] = len(seqs[acc])
-            path, status = fetched[acc]
-            if path is None:
+            model, status, row["detail"] = load_model(
+                *fetched[acc], partial(download, acc, args.version, cache_dir, session))
+            if status == "parse_failed":
+                row["status"] = status
+                continue
+            if model is None:
                 # AFDB has no F1 model for proteins over 2,700 residues, nor for
                 # entries newer than its last sync: 404s, or 403s from its bucket.
                 row["status"] = "not_in_afdb" if status in NOT_IN_AFDB else "download_failed"
-                row["detail"] = status
                 n_errors += status not in NOT_IN_AFDB
                 continue
-            try:
-                residue_index, chain_seq, atom37, plddt = parse_model(path)
-            except Exception as exc:  # a truncated/corrupt cache file is per-protein, not fatal
-                row["status"], row["detail"] = "parse_failed", f"{type(exc).__name__}: {exc}"[:200]
-                continue
-            coords, placed, rate = place_on_uniprot(
+            residue_index, chain_seq, atom37, plddt = model
+            coords, examined, rate = place_on_uniprot(
                 residue_index, chain_seq, atom37, plddt, seqs[acc], args.min_plddt)
-            row["placed"], row["mismatch_rate"] = placed, f"{rate:.4f}"
+            row["residues_examined"], row["mismatch_rate"] = examined, f"{rate:.4f}"
             if rate > args.max_mismatch_rate:
                 row["status"] = "sequence_mismatch"
-                row["detail"] = f"model has {placed} residues, UniProt {len(seqs[acc])}"
+                row["detail"] = f"model has {examined} residues, UniProt {len(seqs[acc])}"
                 continue
             row["coverage"] = f"{backbone_resolved(coords).mean():.4f}"
             row["status"] = "ok"

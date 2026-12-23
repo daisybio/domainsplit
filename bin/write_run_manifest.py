@@ -96,8 +96,9 @@ def split_counts(db):
 def membership_fingerprint(db):
     """SHA-256 over every membership row as (method, split, pfam_a, pfam_b,
     instance_a, instance_b, negative), sorted -- no surrogate ids, so two runs
-    with the same splits get the same value. Equal fingerprint = AF3 queues and
-    predictions made against one run are valid for the other."""
+    with the same splits get the same value. Sequences are not covered: AF3
+    queues and predictions carry over to another run only if
+    `protein_fingerprint` is equal too."""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     h, n = hashlib.sha256(), 0
     try:

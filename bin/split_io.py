@@ -80,12 +80,14 @@ def read_family_csv(path):
 
 
 def read_instance_csv(path):
-    """Yield ``(instance_a, instance_b, label, family_a, family_b)`` from a ``*_instances.csv``."""
+    """Yield ``(instance_a, instance_b, label, family_a, family_b)`` from a ``*_instances.csv``.
+
+    Incomplete rows are yielded too, so the caller can report them.
+    """
     for row in _read_rows(path, INSTANCE_COLUMNS):
         ia, ib = row["protein1"].strip(), row["protein2"].strip()
         fa, fb = row["family1"].strip(), row["family2"].strip()
-        if ia and ib and fa and fb:
-            yield ia, ib, int(row["label"]), fa, fb
+        yield ia, ib, int(row["label"]), fa, fb
 
 
 def read_instances_tsv(path):

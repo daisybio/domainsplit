@@ -205,6 +205,29 @@ def test_same_protein_pair_is_never_inverse():
         assert rep["inverse_excluded_same_protein"] == 1
 
 
+def test_p_values_recompute_from_the_published_counts(tmp_path):
+    write_inputs(tmp_path)
+    out = run(tmp_path, tmp_path / "out")
+    alpha_low = json.loads((out / "ppidm_report.json").read_text())["alpha_low"]
+    seen = set()
+    for r in read_scores(out):
+        for s in SOURCES:
+            k, n, x, y = (int(r[f"{s}_{c}_hi"]) for c in ("K", "N", "nx", "ny"))
+            if k:
+                assert math.isclose(float(r[f"{s}_pup_hi"]), hypergeom.sf(k - 1, n, x, y), rel_tol=1e-5)
+            else:
+                assert r[f"{s}_pup_hi"] == "NA"
+            n_hi = n
+            k, n, x, y = (int(r[f"{s}_{c}_all"]) for c in ("K", "N", "nx", "ny"))
+            powered = bool(x and y and hypergeom.cdf(0, n, x, y) <= alpha_low)
+            if powered:
+                assert math.isclose(float(r[f"{s}_plow"]), hypergeom.cdf(k, n, x, y), rel_tol=1e-5)
+            else:
+                assert r[f"{s}_plow"] == "NA"
+            seen.add((powered, n_hi != n))
+    assert {p for p, _ in seen} == {True, False} and any(d for _, d in seen)
+
+
 def test_seed_determinism():
     with tempfile.TemporaryDirectory() as tmp:
         write_inputs(tmp)
@@ -235,8 +258,8 @@ def test_pinned_weights_and_threshold():
         assert rep["threshold"] == 0.5 and rep["threshold_how"] == "pinned"
         rows = read_scores(out)
         for r in rows:
-            num = sum(w[s] * float(r[f"{s}_C"]) for s in SOURCES)
-            den = sum(w[s] for s in SOURCES if float(r[f"{s}_C"]) > 0)
+            num = sum(w[s] * float(r[f"{s}_C_hi"]) for s in SOURCES)
+            den = sum(w[s] for s in SOURCES if float(r[f"{s}_C_hi"]) > 0)
             assert math.isclose(float(r["CS"]), num / den if den else 0.0, rel_tol=1e-5)
             assert (float(r["CS"]) > 0.5) == (r["label"] == "PPIDM")
         pinned = read_classes(os.path.join(out, "ppidm_computed.tsv"))

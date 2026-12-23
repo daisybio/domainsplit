@@ -1,3 +1,6 @@
+// Deletes every DDI with a family that has no domain instance. With
+// `--drop_homomer_ddi` it also deletes represented homomer DDIs (same family on
+// both sides); the `reason` column of pruned_ddis.tsv tells the two apart.
 process PRUNE_UNREPRESENTED_DDIS {
     tag "prune_unrepresented_ddis"
     label 'process_low'

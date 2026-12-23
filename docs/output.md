@@ -67,7 +67,8 @@ random split, so HRNI can be compared without the family-disjoint split as a con
 **h**igh-**r**eplication **n**on-**i**nteractions: negatives drawn from the candidate network of
 Pfam pairs a Y2H/MS screen tested without finding an interaction. `external_test`'s `test` split is
 not an internal held-out slice at all — it is the external DDIs (PPIDM / single-domain-PPI /
-Negatome), unseen by construction.
+Negatome). Their family pairs occur in no other split by construction, but their individual families,
+proteins and similar sequences may.
 
 The two internal test sets are named for the sampler that drew their negatives, because they
 are not one test set at two class ratios. `test_uniform_1_10` is always drawn uniformly at 1:10.
@@ -238,7 +239,7 @@ _interactions, _matches, _pathways, _proteins, _proteomes, _sets, _structures, _
 _literature, _alphafold` (same value on every instance of a family).
 - `metadata/<method>/ddi_metadata.csv` (`EXPORT_DDI_METADATA`, `--ddi_metadata`, default on) — one
   row per structured instance pair of that method, in membership orientation: `pfam_id_a/b,
-uniprot_id_a/b, instance_id_a/b, source` and `af_min_cb_dist, af_pDockQ, af_pDockQ2_AB/BA,
+uniprot_id_a/b, instance_id_a/b, af_source` and `af_min_cb_dist, af_pDockQ, af_pDockQ2_AB/BA,
 af_LIS_AB/BA, af_ipSAE_AB/BA, af_ipTM_d0chn_AB/BA, af_numberOfInteractions`, scored from the slice
   and PAE block in `structures/structures.h5` (cutoffs `--ddi_metadata_pae_cutoff` 12,
   `--ddi_metadata_contact_cutoff` 8, both strict). AB = rows of domain a, columns of domain b. A
@@ -248,7 +249,7 @@ af_LIS_AB/BA, af_ipSAE_AB/BA, af_ipTM_d0chn_AB/BA, af_numberOfInteractions`, sco
   pDockQ/pDockQ2/ipSAE empty (`numberOfInteractions` 0), no PAE leaves everything but
   `min_cb_dist` and `pDockQ` empty. Header-only for a method without structure, or when structure
   is off.
-- `metadata/ddi_metadata_coverage.tsv` — per method, split, label and `source` (`downloaded`,
+- `metadata/ddi_metadata_coverage.tsv` — per method, split, label and `af_source` (`downloaded`,
   `inferred`, `none` = not exported): membership `rows`, `with_structure_raw`, `with_structure`,
   `exported`, `with_pae`, `with_contact`.
 - `metadata/domain_metadata_report.tsv` — `metric, value` over the distinct instances: `instances`,
@@ -270,8 +271,10 @@ are never scored (the helper scored them at whatever residues carried those numb
 InterPro serves only its live release, so the counters are cached per release under
 `<cache_dir>/interpro-<release>/` (one JSON per family), the release is read from the API before
 fetching and a release change mid-run is fatal (nothing fetched in that run is cached). `-resume`
-keeps the counters of the release the cached task ran with, even if InterPro has moved on since. `--interpro_release <x>` pins a release: when it is
-no longer live, nothing is fetched and every family must already be in that cache. Keep the cache
+keeps the counters of the release the cached task ran with, even if InterPro has moved on since. `--interpro_release <x>` pins a release: when
+every family is already in that cache, no request is made and `live_interpro_release` and
+`live_pfam_release` in the summary are `null`. When a family is missing and the release is no longer
+live, the run fails and nothing is fetched. Keep the cache
 of the thesis run. Unlike the helper, a family InterPro does not have gets empty counters, never 0;
 a `null` literature list in an existing entry is 0 (it counts references cited in the entry, not
 publications on the family). `interpro_literature` and `interpro_structures` measure how well

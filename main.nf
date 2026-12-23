@@ -91,6 +91,14 @@ params {
     build_scoring_matrix_shards: Integer
     score_ddi_shards: Integer
     validate_params: Boolean
+    drop_homomer_ddi: Boolean
+    export_frozen_splits: Boolean
+    help: String  // boolean or a param name
+    help_full: Boolean
+    show_hidden: Boolean
+    version: Boolean
+    monochrome_logs: Boolean
+    plaintext_email: Boolean
     structure_balance_coverage: Boolean
     structure_min_coverage: Float
     domain_metadata: Boolean

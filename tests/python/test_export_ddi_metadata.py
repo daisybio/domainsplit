@@ -134,11 +134,12 @@ def check(row, expected):
 def test_hand_computed_reference(tmp_path):
     files, cov = run(tmp_path, *build(tmp_path))
     (row,) = files["m"]
-    assert (row["instance_id_a"], row["instance_id_b"], row["pfam_id_a"], row["uniprot_id_b"], row["source"]) == \
+    assert (row["instance_id_a"], row["instance_id_b"], row["pfam_id_a"], row["uniprot_id_b"], row["af_source"]) == \
         (IA, IB, "PF00001", "P22222", "inferred")
+    assert "source" not in row
     check(row, EXPECTED)
     (c,) = cov
-    assert (c["source"], c["rows"], c["exported"], c["with_pae"], c["with_contact"]) == ("inferred", "1", "1", "1", "1")
+    assert (c["af_source"], c["rows"], c["exported"], c["with_pae"], c["with_contact"]) == ("inferred", "1", "1", "1", "1")
 
 
 def test_chain_b_written_first_gives_same_scores(tmp_path):

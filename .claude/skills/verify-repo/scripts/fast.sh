@@ -27,7 +27,7 @@ if [ "$took" -gt "${FAST_BUDGET_S:-60}" ]; then
 fi
 changed=$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | grep '\.py$' | grep -Ev '(^|/)tests/' | sort -u | while read -r f; do in_source "$f" && echo "$f"; done)
 if [ -n "$changed" ] && [ -f .claude/.cache/cov-fast.json ]; then
-  PYTHONNOUSERSITE=1 "$PY" "$S/crap.py" --cov .claude/.cache/cov-fast.json --crap-max "$CRAP_MAX" --cc-max "$CC_MAX" --files $changed 1>&2 || fail=1
+  PYTHONNOUSERSITE=1 "$PY" "$S/crap.py" --cov .claude/.cache/cov-fast.json --crap-max "$CRAP_MAX" --cc-max "$CC_MAX" --baseline "$S/../baseline/crap.json" --files $changed 1>&2 || fail=1
 fi
 [ $fail -eq 0 ] && exit 0
 echo "Fast checks failed (see above). Fix them, or tell the user why they cannot pass yet." >&2

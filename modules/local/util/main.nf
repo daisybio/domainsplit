@@ -11,7 +11,7 @@
 // Split a (gzipped) FASTA into N contiguous gzipped shards.
 // Each shard is emitted into the `shards` output channel; downstream fan-out
 // with `.flatten()` to parallelize per-shard work across the cluster.
-// Emits min(num_shards, records) shards, so a caller must not `groupTuple(size:)`
+// Emits at most min(num_shards, records) shards, so a caller must not `groupTuple(size:)`
 // on the fan-out with `num_shards` as the size.
 process SHARD_FASTA {
     tag { "${input_fasta.simpleName}:${num_shards}" }

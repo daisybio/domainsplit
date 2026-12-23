@@ -12,8 +12,10 @@ is one INGEST_SAMPLED_NEGATIVES has just inserted; either way the family pair
 already has a row in ``domain_domain_interaction`` by the time this runs, so a
 row with no DDI row (``no_ddi_row``) or an unknown instance
 (``unknown_instance``) is a wiring error, not data.  Unresolved rows -- those two
-and ``label_mismatch`` below, which *is* data -- are counted and written to a
-report rather than dropped silently.
+``label_mismatch`` below, which *is* data, and ``incomplete_row`` (an empty
+instance or family field) -- are counted and written to a report rather than
+dropped silently. A known instance whose family is neither of the row's two
+stops the run.
 
 ``ddi.negative`` **is** the published label -- a split database carries no label
 column, so a pair is positive there iff ``ddi.negative = 0``.  A CSV row whose
@@ -68,10 +70,40 @@ def ddi_ids_by_pair(conn):
     }
 
 
-def known_instances(conn):
-    return {row[0] for row in conn.execute(
-        "SELECT instance_id FROM domain_protein_map WHERE instance_id IS NOT NULL"
-    )}
+def instance_families(conn):
+    return dict(conn.execute(
+        "SELECT m.instance_id, d.pfam_id FROM domain_protein_map AS m "
+        "JOIN domain AS d ON d.id = m.domain_id WHERE m.instance_id IS NOT NULL"
+    ))
+
+
+def check_families(path, row, instances):
+    inst_a, inst_b, _, fam_a, fam_b = row
+    for inst in (inst_a, inst_b):
+        if instances.get(inst, fam_a) not in (fam_a, fam_b):
+            raise SystemExit(
+                f"ERROR: {path}: row {','.join(map(str, row))}: instance {inst} belongs to "
+                f"{instances[inst]}, not to a declared family"
+            )
+    if inst_a in instances and inst_b in instances:
+        actual = canonical_pair(instances[inst_a], instances[inst_b])
+        if actual != canonical_pair(fam_a, fam_b):
+            raise SystemExit(
+                f"ERROR: {path}: row {','.join(map(str, row))}: the instances belong to "
+                f"{'/'.join(actual)}, not to the declared pair"
+            )
+
+
+def drop_reason(row, found, instances):
+    """Why a complete row is not recorded, else None."""
+    inst_a, inst_b, label, _, _ = row
+    if found is None:
+        return "no_ddi_row"
+    if int(found[1]) != (1 - int(label)):
+        return "label_mismatch"
+    if inst_a not in instances or inst_b not in instances:
+        return "unknown_instance"
+    return None
 
 
 def collect(specs, ddi_id_of, instances):
@@ -83,32 +115,26 @@ def collect(specs, ddi_id_of, instances):
     rows, unresolved, stats = set(), [], Counter()
     for spec in specs:
         method, split, path = parse_split_spec(spec)
-        n = 0
-        for inst_a, inst_b, label, fam_a, fam_b in read_instance_csv(path):
+        n_before = len(rows)
+        for row in read_instance_csv(path):
+            inst_a, inst_b, label, fam_a, fam_b = row
             stats["rows"] += 1
-            found = ddi_id_of.get(canonical_pair(fam_a, fam_b))
-            if found is None:
-                unresolved.append((method, split, fam_a, fam_b, inst_a, inst_b, label, "no_ddi_row"))
-                stats["no_ddi_row"] += 1
-                continue
-            ddi_id, negative = found
+            if not all((inst_a, inst_b, fam_a, fam_b)):
+                found, reason = None, "incomplete_row"
+            else:
+                check_families(path, row, instances)
+                found = ddi_id_of.get(canonical_pair(fam_a, fam_b))
+                reason = drop_reason(row, found, instances)
             # `continue` IS the drop: the row never reaches ddi_split_membership,
-            # so the split loses that pair instead of publishing it as the class
-            # opposite to the one it was sampled as.
-            if int(negative) != (1 - int(label)):
-                unresolved.append(
-                    (method, split, fam_a, fam_b, inst_a, inst_b, label, "label_mismatch")
-                )
-                stats["label_mismatch"] += 1
-                continue
-            missing = [i for i in (inst_a, inst_b) if i not in instances]
-            if missing:
-                unresolved.append((method, split, fam_a, fam_b, inst_a, inst_b, label, "unknown_instance"))
-                stats["unknown_instance"] += 1
+            # so a label_mismatch loses the pair instead of publishing it as the
+            # class opposite to the one it was sampled as.
+            if reason:
+                unresolved.append((method, split, fam_a, fam_b, inst_a, inst_b, label, reason))
+                stats[reason] += 1
                 continue
             first, second = sorted((inst_a, inst_b))
-            rows.add((ddi_id, method, split, first, second))
-            n += 1
+            rows.add((found[0], method, split, first, second))
+        n = len(rows) - n_before
         stats["recorded"] += n
         print(f"[membership] {method}/{split}: {n} instance pairs", flush=True)
     return sorted(rows), unresolved, stats
@@ -122,7 +148,7 @@ def main():
     conn.execute("PRAGMA journal_mode=OFF")
     conn.execute("PRAGMA synchronous=OFF")
 
-    rows, unresolved, stats = collect(args.split, ddi_ids_by_pair(conn), known_instances(conn))
+    rows, unresolved, stats = collect(args.split, ddi_ids_by_pair(conn), instance_families(conn))
 
     conn.executemany(
         "INSERT OR IGNORE INTO ddi_split_membership"
@@ -136,7 +162,7 @@ def main():
         writer.writerow(UNRESOLVED_COLUMNS)
         writer.writerows(unresolved)
 
-    for key in ("rows", "recorded", "no_ddi_row", "unknown_instance", "label_mismatch"):
+    for key in ("rows", "recorded", "no_ddi_row", "unknown_instance", "label_mismatch", "incomplete_row"):
         print(f"[membership] {key} = {stats[key]}", flush=True)
     for method, split, n, n_ddis in conn.execute(
         "SELECT method, split, COUNT(*), COUNT(DISTINCT ddi_id) "

@@ -120,7 +120,7 @@ def test_esm3_coverage(tmp_path):
         for i in (A, B, C):
             f.create_dataset(f"{i.split('_')[0]}/{i}", data=np.zeros(4))
     report = tmp_path / "afdb_structures_report.tsv"
-    report.write_text("uniprot_id\tstatus\tlength\tplaced\tmismatch_rate\tcoverage\tdetail\n"
+    report.write_text("uniprot_id\tstatus\tlength\tresidues_examined\tmismatch_rate\tcoverage\tdetail\n"
                       "P1\tok\t\t\t\t\t\nP4\tok\t\t\t\t\t\nP5\tnot_in_afdb\t\t\t\t\t\n")
     assert run(tmp_path, CLEAN, "--esm3-h5", str(h5), "--afdb-report", str(report)) == 0
 
