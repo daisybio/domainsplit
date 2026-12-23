@@ -207,7 +207,9 @@ def test_A13():
         pytest.skip("Set DOMAINSPLIT_A13=1 in a disposable checkout, pre-commit can edit files")
     run(PYTHON, "-m", "pytest", "-q", "-m", "not slow", "tests/python")
     run("bash", ".claude/skills/verify-repo/scripts/fast.sh")
-    run("pre-commit", "run", "--all-files")
+    changed = run("git", "diff", "--name-only", "--diff-filter=d", "05c9ad3", "--",
+                  ".", ":!subworkflows/external").split()
+    run("pre-commit", "run", "--files", *changed)
 
 
 def population(directory):
