@@ -1,5 +1,5 @@
 # 0010: ppi-splitting is a read-only submodule with restated config
-Date: 2026-12-12 · Status: accepted · Task: none
+Date: 2026-12-12 · Status: accepted; source, pin rule and image superseded by 0014, cache_dir amended by 0016 · Task: none
 
 ## Context
 Splitting and negative sampling are delegated to an external pipeline whose bin/ is baked into its Docker image. The record of what is wired is PLAN_ppi_splitting_integration.md.

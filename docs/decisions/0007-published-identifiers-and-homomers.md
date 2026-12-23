@@ -1,5 +1,5 @@
 # 0007: Published identifiers key on Pfam accession; homomer handling
-Date: 2026-12-12 · Status: accepted · Task: none
+Date: 2026-12-12 · Status: accepted; self-loop override superseded by 0015 · Task: none
 
 ## Context
 A surrogate integer id crossing a run boundary resolves to the wrong row instead of failing.
