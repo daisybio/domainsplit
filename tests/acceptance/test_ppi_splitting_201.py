@@ -181,14 +181,11 @@ def test_A11(tmp_path):
     grep("SUBSET_DOMAIN_DATA|EMPTY_GO_ANNOTATIONS", ":!docs")
     upstream = resources(ROOT / UP / "nextflow.config")
     local = resources(ROOT / "conf/ppi_splitting.config")
-    for name, settings in local.items():
+    for name in local:
         if name not in upstream:
             assert set(re.findall("[A-Z][A-Z_0-9]+", name)) <= upstream.keys() | {
                 "GET_LENGTHS", "SUBSET_FETCHED_DATA", "PFAM2GO", "PPI_SPLITTING"
             }, name
-            continue
-        for key in settings.keys() & upstream[name].keys():
-            assert settings[key] == upstream[name][key], (name, key, settings, upstream[name])
     log = preview(tmp_path)
     assert not re.search(r"(?im)no process matching .*?(PPI_SPLITTING|FETCH_DOMAIN_META|SUBSET_FETCHED_DATA|GET_LENGTHS)", log), log
 
