@@ -238,7 +238,7 @@ _interactions, _matches, _pathways, _proteins, _proteomes, _sets, _structures, _
 _literature, _alphafold` (same value on every instance of a family).
 - `metadata/<method>/ddi_metadata.csv` (`EXPORT_DDI_METADATA`, `--ddi_metadata`, default on) — one
   row per structured instance pair of that method, in membership orientation: `pfam_id_a/b,
-uniprot_id_a/b, instance_id_a/b, source` and `af_min_cb_dist, af_pDockQ, af_pDockQ2_AB/BA,
+uniprot_id_a/b, instance_id_a/b, af_source` and `af_min_cb_dist, af_pDockQ, af_pDockQ2_AB/BA,
 af_LIS_AB/BA, af_ipSAE_AB/BA, af_ipTM_d0chn_AB/BA, af_numberOfInteractions`, scored from the slice
   and PAE block in `structures/structures.h5` (cutoffs `--ddi_metadata_pae_cutoff` 12,
   `--ddi_metadata_contact_cutoff` 8, both strict). AB = rows of domain a, columns of domain b. A

@@ -113,7 +113,7 @@ def stream_edges(path, string_id_mapping, uniprot_to_pid, conn, min_score=0.0):
     occupies exactly one row however many orientations the links file lists it in.
 
     Returns ``(totals, per_taxon)``; ``per_taxon`` maps a STRING taxid to its own
-    ``read``/``inserted``/``unmapped``/``not_in_db``/``below_score`` counter.
+    ``read``/``offered``/``unmapped``/``not_in_db``/``below_score`` counter.
     """
     totals = Counter()
     per_taxon = defaultdict(Counter)
@@ -189,8 +189,8 @@ def stream_edges(path, string_id_mapping, uniprot_to_pid, conn, min_score=0.0):
             # `= ? OR = ?` on every reader and is not stable across runs.
             lo_acc, hi_acc = (uniprot_a, uniprot_b) if uniprot_a <= uniprot_b else (uniprot_b, uniprot_a)
             batch.append((uniprot_to_pid[lo_acc], uniprot_to_pid[hi_acc], score))
-            totals["inserted"] += 1
-            taxon["inserted"] += 1
+            totals["offered"] += 1
+            taxon["offered"] += 1
             if len(batch) >= BATCH:
                 conn.executemany(INSERT_SQL, batch)
                 batch.clear()
@@ -217,23 +217,23 @@ def report(totals, per_taxon):
     they cover, and with several species in one file, which ones.
     """
     print(
-        f"STRING edges: {totals['read']} read, {totals['inserted']} inserted, "
+        f"STRING edges: {totals['read']} read, {totals['offered']} offered, "
         f"{totals['unmapped']} with an unmapped STRING id, {totals['not_in_db']} whose "
         f"proteins are not in this database, {totals['below_score']} below --min-score. "
-        "`inserted` counts rows offered, and a links file lists each edge in both "
+        "A links file lists each edge in both "
         "orientations, so the stored row count is about half of it.",
         flush=True,
     )
-    rows = sorted(per_taxon.items(), key=lambda kv: (-kv[1]["inserted"], kv[0]))
+    rows = sorted(per_taxon.items(), key=lambda kv: (-kv[1]["offered"], kv[0]))
     shown = rows if len(rows) <= 25 else rows[:10]
     print(f"[ppi] per taxon ({len(rows)} in the links file{'' if len(rows) <= 25 else ', top 10 shown'}):", flush=True)
     for taxid, c in shown:
         print(
-            f"[ppi]   {taxid}: read={c['read']} inserted={c['inserted']} "
+            f"[ppi]   {taxid}: read={c['read']} offered={c['offered']} "
             f"unmapped={c['unmapped']} not_in_db={c['not_in_db']}",
             flush=True,
         )
-    dead = [t for t, c in rows if c["read"] and not c["inserted"]]
+    dead = [t for t, c in rows if c["read"] and not c["offered"]]
     if dead:
         print(
             f"[ppi] WARNING: {len(dead)} taxa contributed edges but none that resolved to "
@@ -281,14 +281,14 @@ def main() -> int:
 
     report(totals, per_taxon)
 
-    if totals["read"] and not totals["inserted"] and totals["below_score"]:
+    if totals["read"] and not totals["offered"] and totals["below_score"]:
         raise SystemExit(
             f"ERROR: none of {totals['read']} STRING edges could be inserted; "
             f"{totals['below_score']} resolved to proteins in the database but scored below "
             f"--min-score {args.min_score} ({totals['unmapped']} unmapped, "
             f"{totals['not_in_db']} absent from the database). Lower --string_min_score."
         )
-    if totals["read"] and not totals["inserted"]:
+    if totals["read"] and not totals["offered"]:
         raise SystemExit(
             f"ERROR: none of {totals['read']} STRING edges could be inserted "
             f"({totals['unmapped']} unmapped, {totals['not_in_db']} absent from the "

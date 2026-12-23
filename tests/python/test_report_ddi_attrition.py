@@ -4,7 +4,7 @@
 The point of the report is that a source's DDIs are accounted for end to end, so
 what is asserted here is arithmetic rather than formatting:
 
-* ``in_db == pruned + surviving`` for every token;
+* ``in_db == pruned_no_instance + pruned_homomer + surviving`` for every token;
 * a comma-joined ``source`` increments *every* one of its tokens, so token rows
   overlap and only the ``ALL_SOURCES`` row counts distinct DDIs;
 * ``to_splitting`` is attached to the ``--splitting-source`` token and is ``NA``
@@ -101,11 +101,12 @@ def run(tmp):
         pruned,
         ["pfam_a", "pfam_b", "negative", "source", "reason"],
         [
-            # 3did loses three; PPIDM loses one under both of its tokens;
+            # 3did loses three and a homomer; PPIDM loses one under both of its tokens;
             # single_domain_ppi loses everything it ever had.
             ("PF00007", "PF00008", 0, "3did", "no_instances:PF00007"),
             ("PF00007", "PF00009", 0, "3did", "no_instances:PF00007"),
             ("PF00010", "PF00011", 0, "3did", "no_instances:PF00010"),
+            ("PF00018", "PF00018", 0, "3did", "homomer"),
             ("PF00012", "PF00013", 0, "PPIDM,PPIDM_Gold", "no_instances:PF00012"),
             ("PF00014", "PF00015", 0, "single_domain_ppi", "no_instances:PF00014"),
         ],
@@ -140,7 +141,7 @@ def run(tmp):
     )
 
     counts = os.path.join(tmp, "insert_3did_counts.tsv")
-    write_tsv(counts, ["source", "offered", "inserted"], [("3did", 9, 5)])
+    write_tsv(counts, ["source", "offered", "inserted"], [("3did", 9, 6)])
 
     out = os.path.join(tmp, "ddi_source_attrition.tsv")
     tier_out = os.path.join(tmp, "ddi_tier_breakdown.tsv")
@@ -182,43 +183,46 @@ def test_report():
     with tempfile.TemporaryDirectory() as tmp:
         rows, _tiers = run(tmp)
 
-    # 3did: 9 offered, 5 inserted (dedup), 3 pruned, 2 surviving, 1 exported.
+    # 3did: 9 offered, 6 inserted (dedup), 3 + 1 pruned, 2 surviving, 1 exported.
     assert rows["3did"]["offered"] == "9"
-    assert rows["3did"]["in_db"] == "5"
+    assert rows["3did"]["in_db"] == "6"
     assert rows["3did"]["to_splitting"] == "1"
-    assert rows["3did"]["pruned"] == "3"
+    assert rows["3did"]["pruned_no_instance"] == "3"
+    assert rows["3did"]["pruned_homomer"] == "1"
     assert rows["3did"]["surviving"] == "2"
 
     # One DDI, two tokens: both are counted, so the two rows are identical and
     # neither may be added to the other.
     for token in ("PPIDM", "PPIDM_Gold"):
         assert rows[token]["offered"] == "2", token
-        assert rows[token]["pruned"] == "1", token
+        assert rows[token]["pruned_no_instance"] == "1", token
         assert rows[token]["surviving"] == "1", token
         assert rows[token]["in_db"] == "2", token
         assert rows[token]["to_splitting"] == "NA", token
 
     # A source that lost everything still has a row.
     assert rows["single_domain_ppi"]["surviving"] == "0"
-    assert rows["single_domain_ppi"]["pruned"] == "1"
+    assert rows["single_domain_ppi"]["pruned_no_instance"] == "1"
 
     # The conflict column is not a subset of in_db: that pair never landed.
     assert rows["negatome"]["offered"] == "2"
     assert rows["negatome"]["in_db"] == "1"
     assert rows["negatome"]["conflict"] == "1"
 
-    # in_db == pruned + surviving, for every token.
+    # in_db == pruned (both reasons) + surviving, for every token.
     for source, row in rows.items():
         if source == "ALL_SOURCES":
             continue
-        assert int(row["in_db"]) == int(row["pruned"]) + int(row["surviving"]), source
+        assert int(row["in_db"]) == (
+            int(row["pruned_no_instance"]) + int(row["pruned_homomer"]) + int(row["surviving"])), source
 
     # ALL_SOURCES counts distinct DDI rows, so it is *less* than the token sums
     # wherever a pair carries several tokens.
     total = rows["ALL_SOURCES"]
     assert total["surviving"] == "4"
-    assert total["pruned"] == "5"
-    assert total["in_db"] == "9"
+    assert total["pruned_no_instance"] == "5"
+    assert total["pruned_homomer"] == "1"
+    assert total["in_db"] == "10"
     assert total["to_splitting"] == "1"
     assert total["conflict"] == "1", "two conflict lines over one pair are one pair"
     assert rows["single_domain_ppi"]["conflict"] == "1"

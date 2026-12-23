@@ -39,7 +39,7 @@ BACKBONE = (0, 1, 2)  # N, CA, C in atom37 order
 # AFDB serves files from a cloud bucket that answers 403, not 404, for some absent
 # models (measured: all 1682 failures of an all_species_reviewed run, re-checked by curl).
 NOT_IN_AFDB = ("403", "404")
-REPORT_COLUMNS = ("uniprot_id", "status", "length", "placed", "mismatch_rate", "coverage", "detail")
+REPORT_COLUMNS = ("uniprot_id", "status", "length", "residues_examined", "mismatch_rate", "coverage", "detail")
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ def place_on_uniprot(residue_index, chain_seq, atom37, plddt, uniprot_seq, min_p
     """Place a chain's residues at their UniProt positions.
 
     `residue_index` holds 1-based UniProt positions (AFDB numbering). Returns
-    `(coords, placed, mismatch_rate)`: `coords` is (len(uniprot_seq), 37, 3)
+    `(coords, examined, mismatch_rate)`: `coords` is (len(uniprot_seq), 37, 3)
     float32, NaN where nothing was placed or pLDDT < `min_plddt`. A residue
     whose position falls outside the UniProt sequence counts as a mismatch,
     since that is the same symptom: the model's numbering is not this sequence's.
@@ -59,15 +59,15 @@ def place_on_uniprot(residue_index, chain_seq, atom37, plddt, uniprot_seq, min_p
     import numpy as np
 
     coords = np.full((len(uniprot_seq), 37, 3), np.nan, dtype=np.float32)
-    placed = mismatches = 0
+    examined = mismatches = 0
     for i, pos in enumerate(residue_index):
-        placed += 1
+        examined += 1
         if not 1 <= pos <= len(uniprot_seq) or chain_seq[i] != uniprot_seq[pos - 1]:
             mismatches += 1
             continue
         if plddt[i] >= min_plddt:
             coords[pos - 1] = atom37[i]
-    return coords, placed, (mismatches / placed if placed else 1.0)
+    return coords, examined, (mismatches / examined if examined else 1.0)
 
 
 def backbone_resolved(coords):
@@ -230,12 +230,12 @@ def main() -> int:
             except Exception as exc:  # a truncated/corrupt cache file is per-protein, not fatal
                 row["status"], row["detail"] = "parse_failed", f"{type(exc).__name__}: {exc}"[:200]
                 continue
-            coords, placed, rate = place_on_uniprot(
+            coords, examined, rate = place_on_uniprot(
                 residue_index, chain_seq, atom37, plddt, seqs[acc], args.min_plddt)
-            row["placed"], row["mismatch_rate"] = placed, f"{rate:.4f}"
+            row["residues_examined"], row["mismatch_rate"] = examined, f"{rate:.4f}"
             if rate > args.max_mismatch_rate:
                 row["status"] = "sequence_mismatch"
-                row["detail"] = f"model has {placed} residues, UniProt {len(seqs[acc])}"
+                row["detail"] = f"model has {examined} residues, UniProt {len(seqs[acc])}"
                 continue
             row["coverage"] = f"{backbone_resolved(coords).mean():.4f}"
             row["status"] = "ok"

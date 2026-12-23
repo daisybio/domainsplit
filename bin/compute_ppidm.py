@@ -425,9 +425,12 @@ def main():
         pcode, pl = plow[s]
         pos = np.minimum(np.searchsorted(pcode, codes), max(len(pcode) - 1, 0))
         powered = (pcode[pos] == codes) if len(pcode) else np.zeros(len(codes), bool)
-        em[f"{s}_K"], em[f"{s}_nx"], em[f"{s}_ny"] = k, nx, ny
-        em[f"{s}_C"] = k / np.sqrt(np.maximum(nx * ny, 1))
-        em[f"{s}_pup"] = pu
+        em[f"{s}_K_hi"], em[f"{s}_nx_hi"], em[f"{s}_ny_hi"], em[f"{s}_N_hi"] = k, nx, ny, N
+        em[f"{s}_C_hi"] = k / np.sqrt(np.maximum(nx * ny, 1))
+        em[f"{s}_pup_hi"] = pu
+        N_all, n_all, pc_all, K_all = NEG[s]
+        em[f"{s}_K_all"] = lookup(pc_all, K_all, codes)
+        em[f"{s}_nx_all"], em[f"{s}_ny_all"], em[f"{s}_N_all"] = n_all[codes // D], n_all[codes % D], N_all
         em[f"{s}_plow"] = np.where(powered, pl[pos] if len(pl) else np.nan, np.nan)
     em.drop(columns=["code", "rank"]).to_csv(
         out("ppidm_scores.tsv.gz"), sep="\t", index=False, na_rep="NA", float_format="%.6g",

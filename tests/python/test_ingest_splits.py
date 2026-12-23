@@ -248,6 +248,7 @@ def test_membership_rejects_wrong_family_and_reports_incomplete_rows(tmp_path, m
         "--versions", str(tmp_path / "v.yml"), "--process-name", "T"])
 
     write_instance_csv(path, [("", ids[b], 1, a, b), (ids[a], ids[b], 1, a, b),
+                              (ids[b], ids[a], 1, b, a),
                               (ids[a], ids[b], 0, a, b), ("x", ids[b], 1, a, b),
                               (ids["PF00001"], ids["PF00003"], 1, "PF00001", "PF00003")])
     ingest_split_membership.main()

@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from utils_struct import extract_data_from_instance_id, structure_h5_keys  # noqa: E402
 
 BASE_COLS = ["pfam_id_a", "pfam_id_b", "uniprot_id_a", "uniprot_id_b",
-             "instance_id_a", "instance_id_b", "source"]
+             "instance_id_a", "instance_id_b", "af_source"]
 SCORE_COLS = ["min_cb_dist", "pDockQ", "pDockQ2_AB", "pDockQ2_BA", "LIS_AB", "LIS_BA",
               "ipSAE_AB", "ipTM_d0chn_AB", "ipSAE_BA", "ipTM_d0chn_BA", "numberOfInteractions"]
 NOCONTACT_COLS = ["pDockQ", "pDockQ2_AB", "pDockQ2_BA", "ipSAE_AB", "ipSAE_BA"]

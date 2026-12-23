@@ -24,16 +24,20 @@ Columns, left to right in the order a DDI travels:
     ``sampled_negative``, whose contributions arrive as ppi-splitting CSVs and
     are only ever counted after dedup.
 ``in_db``
-    DDI rows carrying this token after insert, i.e. ``pruned + surviving``.
+    DDI rows carrying this token after insert, i.e.
+    ``pruned_no_instance + pruned_homomer + surviving``.
     ``offered - in_db`` is dedup plus the pairs a protected source already owned
     plus the label conflicts in the ``conflict`` column.
 ``to_splitting``
     DDIs handed to ppi-splitting.  Only the split population has one -- the
     ``--splitting-source`` token, 3did -- everything else is ``NA`` by design:
     external sources are the held-out evaluation set and are never split.
-``pruned``
+``pruned_no_instance``
     Deleted by ``PRUNE_UNREPRESENTED_DDIS`` because a family reached zero domain
     instances.  This is where ``instance_tier`` shows up.
+``pruned_homomer``
+    Deleted by the same step because both sides are the same family; always 0
+    without ``--drop_homomer_ddi``.
 ``surviving``
     DDI rows in the published master.
 ``conflict``
@@ -52,7 +56,8 @@ from collections import Counter
 
 from ddi_db_utils import split_sources
 
-COLUMNS = ["source", "offered", "in_db", "to_splitting", "pruned", "surviving", "conflict"]
+COLUMNS = ["source", "offered", "in_db", "to_splitting", "pruned_no_instance", "pruned_homomer",
+           "surviving", "conflict"]
 
 #: The second report: what the widened protein universe actually bought.
 #:
@@ -246,6 +251,15 @@ def count_tokens(rows, column="source"):
     return per_token, n_rows
 
 
+def pruned_counts(path):
+    """``count_tokens`` of the no-instance rows, then of the homomer rows."""
+    rows = list(read_tsv_rows(path))
+    return (
+        count_tokens(r for r in rows if r["reason"] != "homomer"),
+        count_tokens(r for r in rows if r["reason"] == "homomer"),
+    )
+
+
 def surviving_tokens(conn):
     """Token counts and total row count over the master's DDI table."""
     rows = ({"source": src} for (src,) in conn.execute("SELECT source FROM domain_domain_interaction"))
@@ -281,15 +295,17 @@ def build_rows(counts):
     )
     out = []
     for token in tokens:
-        pruned = counts["pruned"].get(token, 0)
+        no_instance = counts["pruned_no_instance"].get(token, 0)
+        homomer = counts["pruned_homomer"].get(token, 0)
         surviving = counts["surviving"].get(token, 0)
         out.append(
             {
                 "source": token,
                 "offered": counts["offered"].get(token, NA),
-                "in_db": pruned + surviving,
+                "in_db": no_instance + homomer + surviving,
                 "to_splitting": counts["to_splitting"] if token == counts["splitting_source"] else NA,
-                "pruned": pruned,
+                "pruned_no_instance": no_instance,
+                "pruned_homomer": homomer,
                 "surviving": surviving,
                 "conflict": counts["conflict"].get(token, 0),
             }
@@ -302,9 +318,10 @@ def build_rows(counts):
             # -- `conflict` too, although source_conflicts.tsv has one line per
             # (pair, source).
             "offered": counts["offered_rows"] or NA,
-            "in_db": counts["pruned_rows"] + counts["surviving_rows"],
+            "in_db": counts["no_instance_rows"] + counts["homomer_rows"] + counts["surviving_rows"],
             "to_splitting": counts["to_splitting"],
-            "pruned": counts["pruned_rows"],
+            "pruned_no_instance": counts["no_instance_rows"],
+            "pruned_homomer": counts["homomer_rows"],
             "surviving": counts["surviving_rows"],
             "conflict": counts["conflict_rows"],
         }
@@ -329,7 +346,7 @@ def main():
     tier_rows, tier_ddis = tier_breakdown(conn)
     conn.close()
 
-    pruned, pruned_rows = count_tokens(read_tsv_rows(args.pruned_ddis))
+    (no_instance, no_instance_rows), (homomer, homomer_rows) = pruned_counts(args.pruned_ddis)
     conflict, conflict_rows = (Counter(), 0)
     if args.conflicts:
         conflict_lines = list(read_tsv_rows(args.conflicts))
@@ -339,17 +356,18 @@ def main():
     offered = offered_counts(args.external_ddis, args.offered_counts)
     offered_rows = sum(offered.values())
 
-    in_db = Counter(pruned)
-    in_db.update(surviving)
+    in_db = no_instance + homomer + surviving
 
     counts = {
-        "tokens": set(surviving) | set(pruned) | set(conflict) | set(offered),
+        "tokens": set(in_db) | set(conflict) | set(offered),
         "offered": offered,
         "offered_rows": offered_rows,
         "in_db": in_db,
         "to_splitting": count_csv_rows(args.split_ddis),
-        "pruned": pruned,
-        "pruned_rows": pruned_rows,
+        "pruned_no_instance": no_instance,
+        "no_instance_rows": no_instance_rows,
+        "pruned_homomer": homomer,
+        "homomer_rows": homomer_rows,
         "surviving": surviving,
         "surviving_rows": surviving_rows,
         "conflict": conflict,
@@ -370,7 +388,7 @@ def main():
     for row in rows:
         print(
             "[attrition] {source}: offered={offered} in_db={in_db} to_splitting={to_splitting} "
-            "pruned={pruned} surviving={surviving} conflict={conflict}".format(**row),
+            "pruned_no_instance={pruned_no_instance} pruned_homomer={pruned_homomer} surviving={surviving} conflict={conflict}".format(**row),
             flush=True,
         )
 

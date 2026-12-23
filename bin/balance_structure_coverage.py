@@ -130,14 +130,14 @@ def main(argv=None):
     summary = {
         "enabled": enabled,
         "min_coverage": args.min_coverage,
-        "masked_ddis": sum(r[6] for r in report),
+        "masked_ddi_split_memberships": sum(r[6] for r in report),
         "masked_rows": total_rows,
         "actions": actions,
     }
     with open(args.summary, "w") as fh:
         json.dump(summary, fh, indent=2, sort_keys=True)
         fh.write("\n")
-    print(f"balance_structure_coverage: enabled={enabled}, {summary['masked_ddis']} DDI(s) masked "
+    print(f"balance_structure_coverage: enabled={enabled}, {summary['masked_ddi_split_memberships']} DDI split membership(s) masked "
           f"over {len(splits)} split(s), {total_rows} row(s)", flush=True)
 
     if args.versions:

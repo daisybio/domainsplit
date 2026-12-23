@@ -108,7 +108,7 @@ def collect(specs, ddi_id_of, instances):
     rows, unresolved, stats = set(), [], Counter()
     for spec in specs:
         method, split, path = parse_split_spec(spec)
-        n = 0
+        n_before = len(rows)
         for row in read_instance_csv(path):
             inst_a, inst_b, label, fam_a, fam_b = row
             stats["rows"] += 1
@@ -127,7 +127,7 @@ def collect(specs, ddi_id_of, instances):
                 continue
             first, second = sorted((inst_a, inst_b))
             rows.add((found[0], method, split, first, second))
-            n += 1
+        n = len(rows) - n_before
         stats["recorded"] += n
         print(f"[membership] {method}/{split}: {n} instance pairs", flush=True)
     return sorted(rows), unresolved, stats
