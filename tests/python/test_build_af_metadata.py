@@ -129,6 +129,13 @@ def test_opposite_orders_of_one_file_are_fatal(tmp_path):
         assert model in str(exc.value)
 
 
+def test_opposite_orders_of_a_missing_file_are_fatal(tmp_path):
+    meta = touch(str(tmp_path / "af.csv"), "uniprot_id_a,uniprot_id_b,path,source\n"
+                 "P11111,P22222,gone.cif,downloaded\nP22222,P11111,gone.cif,downloaded\n")
+    with pytest.raises(SystemExit, match="opposite accession orders"):
+        run(tmp_path, "--af_metadata", meta)
+
+
 def test_unreadable_inferred_subdirectory_is_fatal(tmp_path, monkeypatch):
     denied = str(tmp_path / "batch0001")
     os.mkdir(denied)

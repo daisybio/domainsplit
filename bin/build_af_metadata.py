@@ -159,11 +159,11 @@ def build(candidates):
     for a, b, path, source, origin in candidates:
         counts[source]["candidates"] += 1
         key = tuple(sorted((a, b)))
+        exit_on_opposite_order(orders, a, b, path)
         if not os.path.isfile(path):
             counts[source]["model_missing"] += 1
             inventory.append([a, b, source, path, "model_missing", origin])
             continue
-        exit_on_opposite_order(orders, a, b, path)
         seen = usable.setdefault((key, source), {})
         if path in seen:
             counts[source]["exact_duplicate"] += 1

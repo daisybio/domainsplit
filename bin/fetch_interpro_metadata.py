@@ -157,7 +157,8 @@ def exit_if_not_live(release, live, todo, cache_dir):
         return
     if not cache_dir:
         raise SystemExit(f"--interpro_release {release} differs from the live release {live}; "
-                         "its counters can only come from cache_dir, which is not set")
+                         "its counters can only come from cache_dir, which is not set. Missing "
+                         f"famil(ies): {', '.join(todo)}")
     raise SystemExit(f"--interpro_release {release} is not live (live: {live}) and {len(todo)} famil(ies) "
                      f"are missing from or invalid in {cache_dir}/interpro-{release}: {', '.join(todo)}")
 

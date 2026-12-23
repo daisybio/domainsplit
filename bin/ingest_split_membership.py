@@ -85,6 +85,13 @@ def check_families(path, row, instances):
                 f"ERROR: {path}: row {','.join(map(str, row))}: instance {inst} belongs to "
                 f"{instances[inst]}, not to a declared family"
             )
+    if inst_a in instances and inst_b in instances:
+        actual = canonical_pair(instances[inst_a], instances[inst_b])
+        if actual != canonical_pair(fam_a, fam_b):
+            raise SystemExit(
+                f"ERROR: {path}: row {','.join(map(str, row))}: the instances belong to "
+                f"{'/'.join(actual)}, not to the declared pair"
+            )
 
 
 def drop_reason(row, found, instances):

@@ -103,7 +103,7 @@ def test_pinned_release_reads_cache_only(tmp_path, monkeypatch):
 
 def test_pinned_release_without_cache_dir_is_fatal(tmp_path, monkeypatch):
     monkeypatch.setattr(fim, "get", FakeApi(("112.0",)))
-    with pytest.raises(SystemExit, match="cache_dir"):
+    with pytest.raises(SystemExit, match="cache_dir.*PF00001, PF00002, PF00003"):
         run(tmp_path, build(tmp_path), "", release="111.0")
 
 

@@ -261,6 +261,11 @@ def test_membership_rejects_wrong_family_and_reports_incomplete_rows(tmp_path, m
     with pytest.raises(SystemExit, match=ids["PF00003"]):
         ingest_split_membership.main()
 
+    # Each instance is in a declared family, but together they are not the declared pair.
+    write_instance_csv(path, [(ids[a], ids[a], 1, a, b)])
+    with pytest.raises(SystemExit, match="not to the declared pair"):
+        ingest_split_membership.main()
+
 
 def test_tsv_and_fasta_readers(tmp_path):
     tsv = tmp_path / "instances.tsv"
