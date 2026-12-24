@@ -126,12 +126,12 @@
                 "negative_ppi_parquet": {
                     "type": ["string"],
                     "format": "file-path",
-                    "description": "Path to a Y2H/MS PPI parquet, required while a split row samples `ilp_candidates` negatives (the default, --ppi_splitting_multi_negset); unused otherwise (columns: gene_name_bait, gene_name_prey, n_tested, ...). BUILD_CANDIDATE_NETWORK maps bait/prey genes to UniProt then Pfam (via UniProt REST API) and emits every tested-but-non-interacting Pfam pair, restricted to families appearing in a 3did DDI, as the pool ppi-splitting's `ilp_candidates` sampler draws from.",
+                    "description": "Path to a Y2H/MS PPI parquet, required while a split row samples `ilp_candidates` negatives (the default, --ppi_splitting_multi_negset); unused otherwise (PPI-bias `POD_flat.pq`; columns: uniprot_id_bait, uniprot_id_prey, n_tested, n_observed, ...). BUILD_CANDIDATE_NETWORK keeps rows with `n_observed == 0`, maps the UniProt accessions to Pfam (via UniProt REST API) and emits every tested-but-never-observed Pfam pair, restricted to families appearing in a 3did DDI, as the pool ppi-splitting's `ilp_candidates` sampler draws from.",
                     "fa_icon": "fas fa-file-import"
                 },
                 "negative_ppi_min_n_tested": {
                     "type": "integer",
-                    "description": "Minimum value of the `n_tested` column required to keep a PPI row when building the candidate network from negative_ppi_parquet.",
+                    "description": "Minimum value of the `n_tested` column required to keep a PPI row (together with `n_observed == 0`) when building the candidate network from negative_ppi_parquet.",
                     "default": 5,
                     "minimum": 1,
                     "fa_icon": "fas fa-filter"
@@ -139,7 +139,7 @@
                 "negative_ppi_gene_mapping": {
                     "type": "string",
                     "format": "file-path",
-                    "description": "Optional `gene_pfam_mapping.json` from an earlier BUILD_CANDIDATE_NETWORK run. Supplied, the gene \u2192 UniProt \u2192 Pfam lookup is read from it instead of the UniProt REST API \u2014 the only way the pipeline runs fully offline. Genes the file does not cover count as unmapped.",
+                    "description": "Optional `gene_pfam_mapping.json` from an earlier BUILD_CANDIDATE_NETWORK run. Supplied, the UniProt \u2192 Pfam lookup is read from it instead of the UniProt REST API \u2014 the only way the pipeline runs fully offline. Accessions the file does not cover count as unmapped.",
                     "default": null,
                     "fa_icon": "fas fa-file-import"
                 },

@@ -2,9 +2,10 @@
 """Pin the rules in bin/build_candidate_network.py that define the ilp_candidates pool.
 
   * offline (``--mapping-in``): only 3did families, existing DDIs dropped,
-    ``n_tested >= --min-n-tested`` kept (boundary inclusive);
-  * UniProt lookup (mocked): a primary-name hit outranks an alias hit, every gene
-    entry of a record counts, and the ``Link: rel="next"`` page is followed.
+    ``n_tested >= --min-n-tested`` kept (boundary inclusive), any observed
+    interaction (``n_observed > 0``) excluded;
+  * UniProt lookup (mocked): only the requested accessions are kept and the
+    ``Link: rel="next"`` page is followed.
 
 Run directly (`python3 tests/python/test_build_candidate_network.py`) or via pytest.
 """
@@ -42,16 +43,16 @@ def test_offline_candidate_network():
         mapping = os.path.join(tmp, "mapping.json")
         with open(mapping, "w") as fh:
             json.dump({
-                "gene_to_uniprot": {"G1": "P1", "G2": "P2", "G3": "P3"},
                 # PF00009 is not a 3did family
                 "uniprot_to_pfams": {"P1": ["PF00001", "PF00009"], "P2": ["PF00002"], "P3": ["PF00003"]},
             }, fh)
 
         parquet = os.path.join(tmp, "ppi.parquet")
         pq.write_table(pa.table({
-            "gene_name_bait": ["G1", "G1", "G2", "G2", "G1"],
-            "gene_name_prey": ["G2", "G3", "G3", "G2", "G5"],
-            "n_tested": [5, 5, 3, 2, 9],
+            "uniprot_id_bait": ["P1", "P1", "P2", "P2", "P1", "P2"],
+            "uniprot_id_prey": ["P2", "P3", "P3", "P2", "P5", "P3"],
+            "n_tested": [5, 5, 3, 2, 9, 9],
+            "n_observed": [0, 0, 0, 0, 0, 1],
         }), parquet)
 
         out = os.path.join(tmp, "candidate_network.csv")
@@ -63,8 +64,21 @@ def test_offline_candidate_network():
             check=True, capture_output=True,
         )
         with open(out) as fh:
-            # G1-G2: existing 3did DDI; G2-G2: n_tested 2 < 3; G5: unmapped
+            # P1-P2: existing 3did DDI; P2-P2: n_tested 2 < 3; P5: unmapped; second P2-P3: observed once
             assert fh.read() == "protein1,protein2\nPF00001,PF00003\nPF00002,PF00003\n"
+
+
+def test_collect_keeps_only_never_observed_pairs_at_the_n_tested_boundary():
+    with tempfile.TemporaryDirectory() as tmp:
+        parquet = os.path.join(tmp, "ppi.parquet")
+        pq.write_table(pa.table({
+            "uniprot_id_bait": ["A", "B", "C", None, "D"],
+            "uniprot_id_prey": ["B", "C", "D", "A", "E"],
+            "n_tested": [5, 5, 4, 9, 7],
+            "n_observed": [0, 1, 0, 0, None],
+        }), parquet)
+        n_input, proteins, baits, preys = bcn._collect_proteins_and_pairs(parquet, 5)
+    assert (n_input, proteins, baits, preys) == (5, {"A", "B"}, ["A"], ["B"])
 
 
 class FakeResponse:
@@ -79,24 +93,16 @@ class FakeResponse:
         return {"results": self._results}
 
 
-def entry(acc, genes, pfams=()):
+def entry(acc, pfams=()):
     return {
         "primaryAccession": acc,
-        "genes": genes,
         "uniProtKBCrossReferences": [{"database": "Pfam", "id": p} for p in pfams],
     }
 
 
-def test_alias_and_paging(monkeypatch):
-    page1 = [
-        entry("P00001", [{"geneName": {"value": "ABC1"}}], ["PF00001"]),
-        entry("P00002", [{"geneName": {"value": "XYZ9"}, "synonyms": [{"value": "ABC1"}]}], ["PF00002"]),
-        entry("P00004", [{"geneName": {"value": "Q1"}, "synonyms": [{"value": "GHI3"}]}]),
-    ]
-    page2 = [
-        entry("P00003", [{"geneName": {"value": "OTHER"}}, {"geneName": {"value": "DEF2"}}], ["PF00003"]),
-        entry("P00005", [{"geneName": {"value": "Q2"}, "synonyms": [{"value": "GHI3"}]}]),
-    ]
+def test_paging_and_requested_accessions_only(monkeypatch):
+    page1 = [entry("P00001", ["PF00001.5"]), entry("P00009", ["PF00009"])]
+    page2 = [entry("P00003", ["PF00003"]), entry("P00004")]
     calls = []
 
     def fake_get(url, headers=None, params=None, timeout=None):
@@ -106,14 +112,31 @@ def test_alias_and_paging(monkeypatch):
     monkeypatch.setattr(bcn.requests, "get", fake_get)
     monkeypatch.setattr(bcn.time, "sleep", lambda s: None)
 
-    g2u, u2p = bcn.fetch_gene_mappings({"ABC1", "DEF2", "GHI3"}, batch_size=50)
+    u2p = bcn.fetch_pfam_mappings({"P00001", "P00003", "P00004"}, batch_size=50)
 
     assert calls[1] == ("https://next.page/2", None)
-    # taxon id, not organism_name:Human (a name search also hits non-human hosts' genes)
-    assert calls[0][1]["query"].startswith("organism_id:9606 AND (")
-    # ABC1: primary hit beats alias; DEF2: second gene entry; GHI3: two alias hits -> ambiguous
-    assert g2u == {"ABC1": "P00001", "DEF2": "P00003"}
-    assert u2p["P00003"] == {"PF00003"}
+    assert "accession:P00001" in calls[0][1]["query"]
+    assert "reviewed:true" in calls[0][1]["query"]
+    # P00009 was not requested; P00004 has no Pfam xref
+    assert u2p == {"P00001": {"PF00001"}, "P00003": {"PF00003"}}
+
+
+def test_retries_then_gives_up(monkeypatch):
+    attempts = []
+
+    def failing_get(url, headers=None, params=None, timeout=None):
+        attempts.append(url)
+        raise bcn.requests.ConnectionError("down")
+
+    monkeypatch.setattr(bcn.requests, "get", failing_get)
+    monkeypatch.setattr(bcn.time, "sleep", lambda s: None)
+    try:
+        bcn._get_with_retries("https://x", None, "batch 1/1", max_retries=3)
+    except SystemExit as exc:
+        assert "failed after 3 attempts" in str(exc)
+    else:
+        raise AssertionError("expected SystemExit")
+    assert len(attempts) == 3
 
 
 if __name__ == "__main__":

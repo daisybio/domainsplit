@@ -45,7 +45,7 @@ Real subsets, cut from files supplied 2026-08-17 and **not** in git:
 | `HIPPIE-current.txt` (170 MB)         | `hippie.tsv`                                     | copied into `ppidm/hippie.txt.gz`    |
 | `predicted_ddi_ppi_ppidm.tsv` (36 MB) | `ppidm.tsv`                                      | legacy `params.ppidm_tsv`, unset     |
 | `negatome_combined_pfam.txt` (45 KB)  | `negatome.txt`                                   | `params.url_negatome`                |
-| `negative_data_y2h_ms.pq` (2.7 GB)    | `negative_ppi.parquet`                           | `params.negative_ppi_parquet`        |
+| `POD_flat.pq` (1.8 GB, PPI-bias)      | `negative_ppi.parquet`                           | `params.negative_ppi_parquet`        |
 | `Pfam-A.regions.tsv.gz`               | `pfam/Pfam-A.regions.tsv.gz` (not generated, see the note above) | ppi-splitting's `params.pfam_regions` |
 | `Pfam-A.clans.tsv` (1.8 MB)           | `pfam/Pfam-A.clans.tsv.gz`                       | ppi-splitting's `params.pfam_clans`  |
 
@@ -85,13 +85,13 @@ each as a single-domain protein of one fixture family — otherwise
 `PARSE_SINGLE_DOMAIN_PPI` would keep no row, since it requires *both* interactors
 to carry exactly one Pfam domain.
 
-`gene_pfam_mapping.json` covers exactly the gene names in the parquet slice, which
+`gene_pfam_mapping.json` covers exactly the UniProt accessions in the parquet slice, which
 is what lets `BUILD_CANDIDATE_NETWORK` run without calling the UniProt REST API.
 
 `negative_ppi.parquet` is 400 real screen rows **plus 3655 density rows** — one per
 unordered fixture-family pair, self-pairs included, written with a representative
-gene per family. The real rows alone yielded a candidate network of 34 pairs, and
-that was not a scale problem but a shape problem: the generator assigned each gene
+protein per family. The real rows alone yielded a candidate network of 34 pairs, and
+that was not a scale problem but a shape problem: the generator assigned each protein
 one family round-robin, so only ~40 distinct family pairs could ever come out of
 it. With the density rows the emitted `candidate_network.csv` is the complete
 non-positive pair set: **3336 pairs** = 3655 possible − 319 3did positives, which

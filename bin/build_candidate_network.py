@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Build the candidate network of high-replication non-interacting domain pairs.
 
-Streams a Y2H/MS PPI parquet, maps bait/prey genes to UniProt + Pfam via the
-UniProt REST API, and writes every Pfam pair the screen tested without finding an
-interaction as ``candidate_network.csv``.  ppi-splitting consumes that file as
+Streams a Y2H/MS probability-of-detection parquet (PPI-bias ``POD_flat.pq``),
+keeps the rows the screen tested without ever observing an interaction
+(``n_observed == 0``), maps their UniProt accessions to Pfam via the UniProt REST
+API, and writes every such Pfam pair as ``candidate_network.csv``.  ppi-splitting consumes that file as
 the pool its ``ilp_candidates`` negative sampler draws from -- these are
 *experimentally supported* non-interactions, as opposed to the uniform sampler's
 "any pair not known to interact".
@@ -22,12 +23,12 @@ Two restrictions define the pool:
 Self-pairs (a family against itself) are kept: they are legitimate DDIs, and
 ppi-splitting represents them as instance pairs drawn from the same family.
 
-The gene -> UniProt -> Pfam lookup is the only network call in this pipeline that
+The UniProt -> Pfam lookup is the only network call in this pipeline that
 cannot be replaced by a downloaded file, so it is cacheable: the mapping this
 script writes (``--mapping-out``) can be handed straight back to it
 (``--mapping-in``), and then no request is made at all. That is what makes the
 `-profile test` run offline, and it also stops a re-run of a real analysis from
-re-querying tens of thousands of genes.
+re-querying tens of thousands of proteins.
 """
 
 import argparse
@@ -47,7 +48,7 @@ from ddi_db_utils import canonical_pair, pfam_sort_key
 
 TAG = "[candidate_network]"
 BATCH_SIZE = 500_000
-REQUIRED_COLUMNS = ["gene_name_bait", "gene_name_prey", "n_tested"]
+REQUIRED_COLUMNS = ["uniprot_id_bait", "uniprot_id_prey", "n_tested", "n_observed"]
 
 
 def log(msg):
@@ -59,10 +60,10 @@ def parse_args():
     p.add_argument("--db", required=True)
     p.add_argument("--parquet", required=True)
     p.add_argument("--mapping-out", required=True,
-                   help="Output path for the gene -> UniProt -> Pfam JSON mapping")
+                   help="Output path for the UniProt -> Pfam JSON mapping")
     p.add_argument("--mapping-in",
                    help="A previous --mapping-out file. Given, no UniProt request is made; "
-                        "genes it does not cover are treated as unmapped.")
+                        "accessions it does not cover are treated as unmapped.")
     p.add_argument("--network-out", required=True,
                    help="Output path for the candidate_network CSV (protein1,protein2)")
     p.add_argument("--min-n-tested", type=int, required=True)
@@ -70,119 +71,78 @@ def parse_args():
 
 
 def read_mapping(path):
-    """``(gene_to_uniprot, uniprot_to_pfams)`` from a previous ``--mapping-out``."""
+    """``uniprot_to_pfams`` from a previous ``--mapping-out``."""
     with open(path) as fh:
         data = json.load(fh)
-    missing = {"gene_to_uniprot", "uniprot_to_pfams"} - set(data)
-    if missing:
-        raise ValueError(
-            f"{path} is not a candidate-network mapping file (missing {sorted(missing)})"
-        )
-    return (
-        dict(data["gene_to_uniprot"]),
-        {k: set(v) for k, v in data["uniprot_to_pfams"].items()},
-    )
+    if "uniprot_to_pfams" not in data:
+        raise ValueError(f"{path} is not a candidate-network mapping file (no 'uniprot_to_pfams')")
+    return {k: set(v) for k, v in data["uniprot_to_pfams"].items()}
 
 
-def fetch_gene_mappings(gene_names, batch_size=100):
+def _get_with_retries(url, params, what, max_retries=10):
+    for attempt in range(max_retries):
+        try:
+            resp = requests.get(url, headers={"accept": "application/json"}, params=params, timeout=120)
+            resp.raise_for_status()
+            return resp
+        except requests.RequestException as exc:
+            if attempt == max_retries - 1:
+                sys.exit(f"{TAG} {what} failed after {max_retries} attempts: {exc}")
+            wait = min(2 ** (attempt + 1), 60)
+            log(f"{what} attempt {attempt + 1} failed: {exc}; retrying in {wait}s")
+            time.sleep(wait)
+
+
+def fetch_pfam_mappings(accessions, batch_size=100):
     BASE_URL = "https://rest.uniprot.org/uniprotkb/search"
-    HEADERS = {"accept": "application/json"}
-    MAX_RETRIES = 10
 
-    gene_list = sorted(gene_names)
-    gene_to_uniprot = {}
-    # gene -> accessions, kept apart so an exact primary-name hit outranks an alias hit
-    primary_hits = defaultdict(set)
-    synonym_hits = defaultdict(set)
-    uniprot_to_pfams = defaultdict(set)
-    n_batches = math.ceil(len(gene_list) / batch_size)
+    accession_list = sorted(accessions)
+    uniprot_to_pfams = {}
+    n_batches = math.ceil(len(accession_list) / batch_size)
 
-    log(f"fetching gene->UniProt+Pfam for {len(gene_list)} genes in {n_batches} batches")
+    log(f"fetching UniProt->Pfam for {len(accession_list)} accessions in {n_batches} batches")
 
-    for i in range(0, len(gene_list), batch_size):
-        batch = gene_list[i : i + batch_size]
+    for i in range(0, len(accession_list), batch_size):
+        batch = accession_list[i : i + batch_size]
         batch_num = i // batch_size + 1
-        gene_clause = " OR ".join(f"gene:{g}" for g in batch)
-        query = f"organism_id:9606 AND ({gene_clause}) AND reviewed:true"
+        accession_clause = " OR ".join(f"accession:{a}" for a in batch)
+        query = f"({accession_clause}) AND reviewed:true"
         url = BASE_URL
         params = {
             "query": query,
-            "fields": "accession,gene_primary,xref_pfam",
+            "fields": "accession,xref_pfam",
             "sort": "accession desc",
             "size": "500",
         }
         n_results = 0
 
         while url:
-            for attempt in range(MAX_RETRIES):
-                try:
-                    resp = requests.get(url, headers=HEADERS, params=params, timeout=120)
-                    resp.raise_for_status()
-                    break
-                except requests.RequestException as exc:
-                    if attempt < MAX_RETRIES - 1:
-                        wait = min(2 ** (attempt + 1), 60)
-                        log(f"batch {batch_num}/{n_batches} attempt {attempt + 1} failed: {exc}; retrying in {wait}s")
-                        time.sleep(wait)
-                    else:
-                        sys.exit(f"{TAG} batch {batch_num}/{n_batches} failed after {MAX_RETRIES} attempts: {exc}")
-
+            resp = _get_with_retries(url, params, f"batch {batch_num}/{n_batches}")
             results = resp.json().get("results", [])
             n_results += len(results)
             for entry in results:
                 acc = entry.get("primaryAccession")
-                matched = False
-                for gene in entry.get("genes", []):
-                    name = gene.get("geneName", {}).get("value")
-                    if name in gene_names:
-                        primary_hits[name].add(acc)
-                        matched = True
-                    for synonym in gene.get("synonyms", []):
-                        syn_value = synonym.get("value")
-                        if syn_value in gene_names:
-                            synonym_hits[syn_value].add(acc)
-                            matched = True
-                if not matched:
+                if acc not in accessions:
                     continue
-
-                pfams = set()
-                for xref in entry.get("uniProtKBCrossReferences", []):
-                    if xref.get("database") == "Pfam":
-                        pfams.add(xref["id"].split(".")[0])
+                pfams = {
+                    xref["id"].split(".")[0]
+                    for xref in entry.get("uniProtKBCrossReferences", [])
+                    if xref.get("database") == "Pfam"
+                }
                 if pfams:
-                    uniprot_to_pfams[acc] |= pfams
+                    uniprot_to_pfams[acc] = pfams
 
             # the next-page URL already carries query, fields, size and cursor
             url = resp.links.get("next", {}).get("url")
             params = None
 
-        log(f"batch {batch_num}/{n_batches}: queried {len(batch)} genes, got {n_results} results")
+        log(f"batch {batch_num}/{n_batches}: queried {len(batch)} accessions, got {n_results} results")
 
         if batch_num < n_batches:
             time.sleep(1)
 
-    n_ambig = 0
-    ambiguous_genes = set()
-    gene_seen = set(primary_hits) | set(synonym_hits)
-    for gene in gene_seen:
-        accs = primary_hits.get(gene) or synonym_hits[gene]
-        if len(accs) == 1:
-            gene_to_uniprot[gene] = next(iter(accs))
-        else:
-            n_ambig += 1
-            ambiguous_genes.add(gene)
-
-    genes_not_seen = set(gene_names) - gene_seen
-
-    log(f"n_mapped_genes = {len(gene_to_uniprot)}")
-    log(f"n_unique_uniprots = {len(set(gene_to_uniprot.values()))}")
-    log(f"n_dropped_ambiguous = {n_ambig}")
-    log(",".join(sorted(ambiguous_genes)))
-    log(f"n_unseen_genes = {len(genes_not_seen)}")
-    log(",".join(sorted(genes_not_seen)))
-    log(f"fetched Pfam mappings for {len(uniprot_to_pfams)} UniProt IDs")
-
-    return gene_to_uniprot, uniprot_to_pfams
+    log(f"fetched Pfam mappings for {len(uniprot_to_pfams)} of {len(accession_list)} UniProt IDs")
+    return uniprot_to_pfams
 
 
 def load_3did_pfams(conn):
@@ -218,9 +178,13 @@ def _validate_columns(parquet_schema):
         sys.exit(f"{TAG} parquet missing required columns: {missing}")
 
 
-def _collect_genes_and_pairs(parquet_path, min_n_tested):
-    """Stream parquet in batches. Returns (n_input, unique_genes, baits, preys)."""
-    unique_genes = set()
+def _collect_proteins_and_pairs(parquet_path, min_n_tested):
+    """Stream parquet in batches. Returns (n_input, unique_proteins, baits, preys).
+
+    Only pairs with ``n_observed == 0`` qualify: the screen tested them and never saw an
+    interaction. A pair observed even once is a possible positive, not a negative.
+    """
+    unique_proteins = set()
     baits = []
     preys = []
     n_input = 0
@@ -231,19 +195,21 @@ def _collect_genes_and_pairs(parquet_path, min_n_tested):
         tbl = batch.to_pydict()
         n_input += len(tbl["n_tested"])
 
-        for bait, prey, n_tested in zip(
-            tbl["gene_name_bait"], tbl["gene_name_prey"], tbl["n_tested"]
+        for bait, prey, n_tested, n_observed in zip(
+            tbl["uniprot_id_bait"], tbl["uniprot_id_prey"], tbl["n_tested"], tbl["n_observed"]
         ):
             if n_tested is None or n_tested < min_n_tested:
                 continue
+            if n_observed != 0:
+                continue
             if bait is None or prey is None:
                 continue
-            unique_genes.add(bait)
-            unique_genes.add(prey)
+            unique_proteins.add(bait)
+            unique_proteins.add(prey)
             baits.append(bait)
             preys.append(prey)
 
-    return n_input, unique_genes, baits, preys
+    return n_input, unique_proteins, baits, preys
 
 
 def main():
@@ -254,29 +220,26 @@ def main():
         f"{pf.metadata.num_columns} cols, streaming in batches of {BATCH_SIZE}")
     _validate_columns(pf.schema_arrow)
 
-    log("pass 1: collecting genes from parquet (batched)")
-    n_input, unique_genes, baits, preys = _collect_genes_and_pairs(
+    log("pass 1: collecting proteins from parquet (batched)")
+    n_input, unique_proteins, baits, preys = _collect_proteins_and_pairs(
         args.parquet, args.min_n_tested
     )
     log(f"n_input_ppis = {n_input}")
-    log(f"n_ppis_after_n_tested_filter (>= {args.min_n_tested}) = {len(baits)}")
-    log(f"n_unique_genes = {len(unique_genes)}")
+    log(f"n_ppis_never_observed_and_n_tested >= {args.min_n_tested} = {len(baits)}")
+    log(f"n_unique_proteins = {len(unique_proteins)}")
 
     if args.mapping_in:
-        gene_to_uniprot, uniprot_to_pfams = read_mapping(args.mapping_in)
-        covered = len(unique_genes & set(gene_to_uniprot))
+        uniprot_to_pfams = read_mapping(args.mapping_in)
+        covered = len(unique_proteins & set(uniprot_to_pfams))
         log(f"reusing mapping from {args.mapping_in}: no UniProt request; "
-            f"{covered}/{len(unique_genes)} parquet genes covered")
+            f"{covered}/{len(unique_proteins)} parquet proteins covered")
     else:
-        gene_to_uniprot, uniprot_to_pfams = fetch_gene_mappings(unique_genes, batch_size=50)
+        uniprot_to_pfams = fetch_pfam_mappings(unique_proteins, batch_size=50)
 
-    log(f"writing gene -> UniProt -> Pfam mapping to {args.mapping_out}")
+    log(f"writing UniProt -> Pfam mapping to {args.mapping_out}")
     with open(args.mapping_out, "w") as fh:
         json.dump(
-            {
-                "gene_to_uniprot": dict(sorted(gene_to_uniprot.items())),
-                "uniprot_to_pfams": {k: sorted(v) for k, v in sorted(uniprot_to_pfams.items())},
-            },
+            {"uniprot_to_pfams": {k: sorted(v) for k, v in sorted(uniprot_to_pfams.items())}},
             fh,
             indent=1,
         )
@@ -291,21 +254,15 @@ def main():
     log(f"n_existing_ddis = {len(existing_pairs)}")
     conn.close()
 
-    def row_pfams(gene):
-        uniprot = gene_to_uniprot.get(gene)
-        if uniprot is None:
-            return set()
-        return set(uniprot_to_pfams.get(uniprot, ()))
-
     candidate_counts = defaultdict(int)
     n_rows_with_pairs = 0
     n_skipped_unmapped = 0
     for bait, prey in zip(baits, preys):
-        if bait not in gene_to_uniprot or prey not in gene_to_uniprot:
+        if bait not in uniprot_to_pfams or prey not in uniprot_to_pfams:
             n_skipped_unmapped += 1
             continue
-        bait_pfams = row_pfams(bait) & pos_pfam
-        prey_pfams = row_pfams(prey) & pos_pfam
+        bait_pfams = uniprot_to_pfams[bait] & pos_pfam
+        prey_pfams = uniprot_to_pfams[prey] & pos_pfam
         if not bait_pfams or not prey_pfams:
             continue
         row_pairs = {
@@ -318,7 +275,7 @@ def main():
 
     del baits, preys
 
-    log(f"n_ppi_rows_skipped_unmapped_gene = {n_skipped_unmapped}")
+    log(f"n_ppi_rows_skipped_unmapped_protein = {n_skipped_unmapped}")
     log(f"n_rows_yielding_pairs = {n_rows_with_pairs}")
     log(f"n_unique_pfam_ddi_candidates = {len(candidate_counts)}")
     if candidate_counts:

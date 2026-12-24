@@ -34,11 +34,11 @@ PPIDM, Negatome, the Y2H/MS parquet, Pfam-A.fasta.gz, Pfam-A.clans.tsv.
 
 Synthesised, because no local copy of the source exists and the pipeline only
 needs the *format*: the reviewed-human UniProt TSV, `speclist.txt`,
-`reviewed.list`, and the gene → UniProt → Pfam mapping that lets
+`reviewed.list`, and the UniProt → Pfam mapping that lets
 BUILD_CANDIDATE_NETWORK skip the UniProt API. They are all derived from the real
 records above, so they stay mutually consistent: the UniProt TSV's accessions are
-the accessions Pfam-A.fasta actually carries, and the mapping's gene names are the
-gene names the parquet actually contains.
+the accessions Pfam-A.fasta actually carries, and the mapping's accessions are the
+accessions the parquet actually contains.
 """
 
 import argparse
@@ -406,12 +406,12 @@ def write_dat_entry(fh, acc, entry_name, gene, seq, pfams=(), go=(), taxid="9606
 
 def write_parquet_and_mapping(out, parquet_path, families, n_rows, min_n_tested, rng):
     """A real slice of the screen, made *dense*, plus a mapping that resolves its
-    genes offline.
+    proteins offline.
 
-    BUILD_CANDIDATE_NETWORK's only network call is gene -> UniProt -> Pfam; given
-    `--mapping-in` it makes none. Writing the mapping here from the genes the
+    BUILD_CANDIDATE_NETWORK's only network call is UniProt -> Pfam; given
+    `--mapping-in` it makes none. Writing the mapping here from the proteins the
     slice actually contains is what makes the fixture self-sufficient, and
-    assigning our families to those genes is what makes the candidate network
+    assigning our families to those proteins is what makes the candidate network
     non-empty (both families of a pair must appear in a 3did DDI to survive).
 
     Non-empty is not enough, and this is the trap the density rows below exist
@@ -426,7 +426,7 @@ def write_parquet_and_mapping(out, parquet_path, families, n_rows, min_n_tested,
 
     So the real rows are kept for provenance and every unordered family pair
     (self-pairs included -- they are legitimate DDIs) is appended on top, using
-    one representative gene per family. BUILD_CANDIDATE_NETWORK subtracts the
+    one representative protein per family. BUILD_CANDIDATE_NETWORK subtracts the
     3did positives itself, so the generator does not need to know them: the
     emitted network is exactly the complete non-positive pair set over the
     fixture families, which is what the smallest split has to be sized against.
@@ -435,40 +435,39 @@ def write_parquet_and_mapping(out, parquet_path, families, n_rows, min_n_tested,
     import pyarrow.parquet as pq
 
     pf = pq.ParquetFile(parquet_path)
-    columns = ["gene_name_bait", "gene_name_prey", "n_tested"]
+    columns = ["uniprot_id_bait", "uniprot_id_prey", "n_tested", "n_observed"]
     table = None
     for batch in pf.iter_batches(batch_size=65536, columns=columns):
-        mask = [v is not None and v >= min_n_tested for v in batch.column("n_tested").to_pylist()]
+        mask = [
+            n is not None and n >= min_n_tested and obs == 0
+            for n, obs in zip(batch.column("n_tested").to_pylist(), batch.column("n_observed").to_pylist())
+        ]
         rows = [i for i, keep in enumerate(mask) if keep][:n_rows]
         if not rows:
             continue
         table = batch.take(rows)
         break
     if table is None:
-        raise SystemExit(f"no parquet row has n_tested >= {min_n_tested}")
+        raise SystemExit(f"no parquet row has n_tested >= {min_n_tested} and n_observed == 0")
 
     real = pa.Table.from_batches([table])
-    genes = sorted(
-        {g for g in real.column("gene_name_bait").to_pylist() if g}
-        | {g for g in real.column("gene_name_prey").to_pylist() if g}
+    proteins = sorted(
+        {p for p in real.column("uniprot_id_bait").to_pylist() if p}
+        | {p for p in real.column("uniprot_id_prey").to_pylist() if p}
     )
-    if len(genes) < len(families):
+    if len(proteins) < len(families):
         raise SystemExit(
-            f"parquet slice has {len(genes)} genes but {len(families)} families to cover; "
+            f"parquet slice has {len(proteins)} proteins but {len(families)} families to cover; "
             "raise --parquet-rows"
         )
-    gene_to_uniprot, uniprot_to_pfams = {}, {}
-    for i, gene in enumerate(genes):
-        acc = f"C{i:05d}"
-        gene_to_uniprot[gene] = acc
-        uniprot_to_pfams[acc] = [families[i % len(families)]]
+    uniprot_to_pfams = {acc: [families[i % len(families)]] for i, acc in enumerate(proteins)}
 
-    # One representative gene per family: the first in `genes` order that the
+    # One representative protein per family: the first in `proteins` order that the
     # round-robin above assigned to it, so the pair rows and the mapping cannot
     # disagree.
     rep = {}
-    for i, gene in enumerate(genes):
-        rep.setdefault(families[i % len(families)], gene)
+    for i, acc in enumerate(proteins):
+        rep.setdefault(families[i % len(families)], acc)
 
     baits, preys = [], []
     for i, fam_a in enumerate(families):
@@ -477,10 +476,11 @@ def write_parquet_and_mapping(out, parquet_path, families, n_rows, min_n_tested,
             preys.append(rep[fam_b])
     dense = pa.table(
         {
-            "gene_name_bait": pa.array(baits, type=real.schema.field("gene_name_bait").type),
-            "gene_name_prey": pa.array(preys, type=real.schema.field("gene_name_prey").type),
+            "uniprot_id_bait": pa.array(baits, type=real.schema.field("uniprot_id_bait").type),
+            "uniprot_id_prey": pa.array(preys, type=real.schema.field("uniprot_id_prey").type),
             # Every density row must clear params.negative_ppi_min_n_tested.
             "n_tested": pa.array([min_n_tested] * len(baits), type=real.schema.field("n_tested").type),
+            "n_observed": pa.array([0] * len(baits), type=real.schema.field("n_observed").type),
         }
     )
 
@@ -491,9 +491,9 @@ def write_parquet_and_mapping(out, parquet_path, families, n_rows, min_n_tested,
 
     mapping = os.path.join(out, "gene_pfam_mapping.json")
     with open(mapping, "w") as fh:
-        json.dump({"gene_to_uniprot": gene_to_uniprot, "uniprot_to_pfams": uniprot_to_pfams}, fh, indent=1)
+        json.dump({"uniprot_to_pfams": uniprot_to_pfams}, fh, indent=1)
         fh.write("\n")  # keeps pre-commit's end-of-file-fixer from rewriting the fixture
-    log(f"wrote {mapping} ({len(genes)} genes)")
+    log(f"wrote {mapping} ({len(proteins)} proteins)")
 
 
 # ---------------------------------------------------------------------------
@@ -714,7 +714,7 @@ def main():
     write_hippie(out, hippie_rows)
 
     write_parquet_and_mapping(
-        out, src("negative_data_y2h_ms.pq"), families, args.parquet_rows, 5, rng
+        out, src("POD_flat.pq"), families, args.parquet_rows, 5, rng
     )
 
     write_enrich_fixtures(out, records, families, swissprot_rows)
