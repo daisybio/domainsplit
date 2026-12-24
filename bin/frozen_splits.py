@@ -32,6 +32,7 @@ import sys
 from write_run_manifest import membership_fingerprint, protein_fingerprint
 
 FORMAT = 3  # 2: fingerprints of the final master are required; 3: cooccurrence.tsv replaces go_annotations.tsv
+FETCH_FILES = {"sequences.fasta", "species.tsv", "instances.tsv", "cooccurrence.tsv", "dropped_families.tsv"}
 
 
 def sha256(path):
@@ -105,11 +106,18 @@ def export(args):
         fh.write("\n")
 
 
+def check_layout(manifest):
+    if manifest.get("format") != FORMAT:
+        sys.exit(f"bundle format {manifest.get('format')!r}, this pipeline reads {FORMAT}; re-export it")
+    missing_fetch = sorted(FETCH_FILES - set(manifest["fetch"]))
+    if missing_fetch:
+        sys.exit(f"bundle lacks fetch file(s) {missing_fetch}; re-export it")
+
+
 def verify(args):
     with open(os.path.join(args.bundle, "bundle_manifest.json")) as fh:
         manifest = json.load(fh)
-    if manifest.get("format") != FORMAT:
-        sys.exit(f"bundle format {manifest.get('format')!r}, this pipeline reads {FORMAT}; re-export it")
+    check_layout(manifest)
     referenced = ({manifest["split_ddis"]} | set(manifest["fetch"].values())
                   | {e["path"] for level in ("family", "instance") for e in manifest[level]})
     unlisted = sorted(referenced - set(manifest["files"]))

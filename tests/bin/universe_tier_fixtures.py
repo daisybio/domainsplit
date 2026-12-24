@@ -129,9 +129,19 @@ def dat_entry(entry):
     return "\n".join(lines) + "\n"
 
 
+def crc64(sequence):
+    """UniProt's CRC64 (ISO 3309), which ppi-splitting's fetch_domains.py checks every region against."""
+    crc = 0
+    for byte in sequence.encode():
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xD800000000000000 if crc & 1 else crc >> 1
+    return f"{crc:016X}"
+
+
 def region_row(entry):
     return "\t".join([
-        entry["acc"], "1", "0" * 16, "0" * 32, entry["family"],
+        entry["acc"], "1", crc64(sequence_for(entry)), "0" * 32, entry["family"],
         str(DOMAIN_START), str(DOMAIN_END), str(DOMAIN_START), str(DOMAIN_END),
     ]) + "\n"
 

@@ -134,6 +134,15 @@ def test_verify_rejects_unhashed_reference(bundle):
         frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])
 
 
+def test_verify_rejects_bundle_without_cooccurrence(bundle):
+    out, ddis = bundle
+    m = json.load(open(out / "bundle_manifest.json"))
+    m["fetch"].pop("cooccurrence.tsv")
+    json.dump(m, open(out / "bundle_manifest.json", "w"))
+    with pytest.raises(SystemExit, match=r"lacks fetch file\(s\) \['cooccurrence.tsv'\]"):
+        frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])
+
+
 def test_verify_rejects_format_2(bundle):
     out, ddis = bundle
     m = json.load(open(out / "bundle_manifest.json"))

@@ -10,7 +10,9 @@
 >
 > `Pfam-A.regions.tsv.gz` was derived from the fixture set it replaces, and every
 > one of its regions slices out of the corresponding `uniprot_universe.dat.gz`
-> sequence exactly. **`tests/bin/make_test_fixtures.py` has not been updated to
+> sequence exactly. Its `crc64` column holds each parent sequence's real UniProt CRC64,
+> because ppi-splitting 2.0.1 checks every region against it and aborts when all disagree
+> (`tests/python/test_fixture_regions.py`). **`tests/bin/make_test_fixtures.py` has not been updated to
 > regenerate it** — see the note at the end of this file.
 
 # `-profile test` fixtures
