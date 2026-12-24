@@ -110,9 +110,10 @@ def test_verify_rejects_tampered_file(bundle):
 def test_export_rejects_mismatched_levels(tmp_path):
     ddis = write(tmp_path / "d.csv", "a\n")
     f = write(tmp_path / "f.csv", "x")
+    fetch = [arg for n in FETCH for arg in ("--fetch", write(tmp_path / "fetch" / n, n))]
     with pytest.raises(SystemExit, match="different"):
         frozen_splits.main(["export", "--split_ddis", ddis, "--params", "{}", "--out", str(tmp_path / "o"),
-                            "--db", master(tmp_path / "m.sqlite3"), "--family", f"random:train:{f}"])
+                            "--db", master(tmp_path / "m.sqlite3"), "--family", f"random:train:{f}", *fetch])
 
 
 def test_check_db(bundle, tmp_path, capsys):
@@ -134,12 +135,23 @@ def test_verify_rejects_unhashed_reference(bundle):
         frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])
 
 
+def test_export_rejects_go_annotations(tmp_path):
+    src = tmp_path / "src"
+    argv = ["export", "--split_ddis", write(src / "split_ddis.csv", "a,b\n"), "--params", "{}",
+            "--out", str(tmp_path / "out"), "--db", master(tmp_path / "m.sqlite3")]
+    for n in FETCH + ("go_annotations.tsv",):
+        argv += ["--fetch", write(src / n, n)]
+    with pytest.raises(SystemExit, match=r"missing \[\], unexpected \['go_annotations.tsv'\]"):
+        frozen_splits.main(argv)
+    assert not (tmp_path / "out").exists()
+
+
 def test_verify_rejects_bundle_without_cooccurrence(bundle):
     out, ddis = bundle
     m = json.load(open(out / "bundle_manifest.json"))
     m["fetch"].pop("cooccurrence.tsv")
     json.dump(m, open(out / "bundle_manifest.json", "w"))
-    with pytest.raises(SystemExit, match=r"lacks fetch file\(s\) \['cooccurrence.tsv'\]"):
+    with pytest.raises(SystemExit, match=r"missing \['cooccurrence.tsv'\], unexpected \[\]"):
         frozen_splits.main(["verify", "--bundle", str(out), "--split_ddis", ddis])
 
 

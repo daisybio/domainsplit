@@ -78,6 +78,7 @@ def export(args):
         files[rel] = sha256(dst)
         return rel
 
+    check_fetch(args.fetch)
     for path in args.fetch:
         name = os.path.basename(path)
         if name in manifest["fetch"]:
@@ -106,12 +107,17 @@ def export(args):
         fh.write("\n")
 
 
+def check_fetch(paths):
+    names = {os.path.basename(path) for path in paths}
+    missing, unexpected = sorted(FETCH_FILES - names), sorted(names - FETCH_FILES)
+    if missing or unexpected:
+        sys.exit(f"fetch files must be exactly {sorted(FETCH_FILES)}: missing {missing}, unexpected {unexpected}")
+
+
 def check_layout(manifest):
     if manifest.get("format") != FORMAT:
         sys.exit(f"bundle format {manifest.get('format')!r}, this pipeline reads {FORMAT}; re-export it")
-    missing_fetch = sorted(FETCH_FILES - set(manifest["fetch"]))
-    if missing_fetch:
-        sys.exit(f"bundle lacks fetch file(s) {missing_fetch}; re-export it")
+    check_fetch(manifest["fetch"])
 
 
 def verify(args):
