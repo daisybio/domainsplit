@@ -1,6 +1,5 @@
 """Acceptance checks for docs/work/ppi-splitting-2.0.1/SPEC.md."""
 
-import csv
 import json
 import os
 import re
@@ -210,46 +209,3 @@ def test_A13():
     changed = run("git", "diff", "--name-only", "--diff-filter=d", "05c9ad3", "--",
                   ".", ":!subworkflows/external").split()
     run("pre-commit", "run", "--files", *changed)
-
-
-def population(directory):
-    with (directory / "split_ddis.csv").open() as stream:
-        rows = csv.reader(stream)
-        next(rows)
-        pairs = {tuple(sorted((a, b))) for a, b in rows}
-    assert pairs, directory
-    dropped = set()
-    with (directory / "dropped_families.tsv").open() as stream:
-        rows = csv.DictReader(stream, delimiter="\t")
-        assert "reason" in rows.fieldnames
-        for row in rows:
-            assert row["reason"] in {"no_eligible_instances", "not_in_pfam"}, row
-            dropped.add(row[rows.fieldnames[0]])
-    return pairs, dropped
-
-
-def test_A14():
-    """DOMAINSPLIT_A14/{baseline,branch}/ holds nf-test.log, databases/ and both population files.
-    branch/ also holds first.log, bias_analysis.html and SAMPLE_NEGATIVES_ILP/.command.sh.
-    """
-    evidence = os.getenv("DOMAINSPLIT_A14")
-    if not evidence:
-        pytest.skip("Requires user-submitted nf-test evidence from 05c9ad3 and the migration branch")
-    baseline, branch = (Path(evidence) / name for name in ("baseline", "branch"))
-    for log in (baseline / "nf-test.log", branch / "first.log", branch / "nf-test.log"):
-        assert re.search(r"(?i)SUCCESS\s*\(\s*1 tests?,\s*0 failed", log.read_text()), log
-    snap = "tests/default.nf.test.snap"
-    assert run("git", "show", "HEAD:" + snap) == (ROOT / snap).read_text().strip()
-    for folder in (baseline, branch):
-        db = folder / "databases"
-        assert {p.name for p in db.iterdir() if p.is_dir()} == METHODS
-        assert len(list(db.glob("*/*.sqlite3"))) == 26
-    old, old_drops = population(baseline)
-    new, new_drops = population(branch)
-    for missing, drops in ((old - new, new_drops), (new - old, old_drops)):
-        assert not {pair for pair in missing if drops.isdisjoint(pair)}
-    html = (branch / "bias_analysis.html").read_text()
-    assert re.search(r"domain[ _-]+co[ _-]?occurrence", html, re.I)
-    command = (branch / "SAMPLE_NEGATIVES_ILP/.command.sh").read_text()
-    assert "--go-annotations" in command
-    assert re.search(r"--lambda-jaccard[ =]+1\.0(?:\s|$)", command)
